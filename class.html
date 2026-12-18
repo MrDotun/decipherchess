@@ -142,6 +142,26 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
         <canvas id="draw-canvas"></canvas>
       </div>
 
+      <!-- PGN step + engine strip — stays under the board (no scroll) -->
+      <div class="panel p-2.5 space-y-2">
+        <div class="flex flex-wrap items-center justify-center gap-1">
+          <button class="tool nav-btn" onclick="navPly(0)" title="Start">⏮</button>
+          <button class="tool nav-btn" onclick="navPly(pgnPly-1)" title="Previous">◀</button>
+          <span id="ply-label" class="text-[12px] font-black text-amber-300 px-2 min-w-[76px] text-center">—</span>
+          <button class="tool nav-btn" onclick="navPly(pgnPly+1)" title="Next">▶</button>
+          <button class="tool nav-btn" onclick="navPly(9999)" title="End">⏭</button>
+          <button class="tool engine" id="btn-engine" onclick="toggleEngine()">Engine OFF</button>
+        </div>
+        <div id="engine-strip" class="hidden">
+          <div class="flex justify-between text-[11px] font-bold gap-2">
+            <span id="eval-text" class="text-slate-300">Eval: —</span>
+            <span id="best-text" class="text-amber-300">Best: —</span>
+          </div>
+          <div class="eval-bar-wrap"><div class="eval-bar" id="eval-bar" style="width:50%"></div></div>
+          <p id="engine-hint" class="text-[10px] text-slate-500 mt-1 text-center">Purple squares = engine suggestion</p>
+        </div>
+      </div>
+
       <div class="flex flex-wrap gap-2 justify-center">
         <button class="tool on" id="btn-teach" onclick="setMode('teach')">🎓 Teach</button>
         <button class="tool" id="btn-legal" onclick="setMode('legal')">♟ Legal</button>
@@ -207,7 +227,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
         </div>
       </div>
 
-      <!-- MOVES / PGN / NAV / ENGINE / PLAY AI -->
+      <!-- MOVES / PGN / PLAY AI (step controls + engine live under the board) -->
       <div class="panel p-3">
         <div class="flex justify-between items-center mb-2">
           <span class="text-[10px] font-black uppercase tracking-widest text-slate-500">Moves · PGN</span>
@@ -215,15 +235,6 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
             <button class="tool" onclick="copyPgn()">Copy</button>
             <button class="tool" onclick="togglePgnLoader()">Load</button>
           </div>
-        </div>
-
-        <!-- Navigation -->
-        <div class="flex flex-wrap items-center justify-center gap-1 mb-2">
-          <button class="tool nav-btn" id="btn-first" onclick="navPly(0)" title="Start">⏮</button>
-          <button class="tool nav-btn" id="btn-prev" onclick="navPly(pgnPly-1)" title="Previous">◀</button>
-          <span id="ply-label" class="text-[11px] font-bold text-slate-300 px-2 min-w-[72px] text-center">—</span>
-          <button class="tool nav-btn" id="btn-next" onclick="navPly(pgnPly+1)" title="Next">▶</button>
-          <button class="tool nav-btn" id="btn-last" onclick="navPly(9999)" title="End">⏭</button>
         </div>
 
         <div id="move-list" class="text-xs font-mono text-slate-400 max-h-28 overflow-y-auto">—</div>
@@ -234,23 +245,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
             <button class="btn-gold" style="padding:10px;font-size:11px" onclick="loadPgnFromBox()">Load on board</button>
             <button class="btn-ghost" style="padding:10px;font-size:11px;width:auto" onclick="togglePgnLoader()">Cancel</button>
           </div>
-          <p class="text-[10px] text-slate-500 mt-1">Works with standard PGN (moves like 1. e4 e5). Then use ◀ ▶ to step through the game.</p>
-        </div>
-
-        <!-- Stockfish engine -->
-        <div class="mt-3 pt-3 border-t border-white/10">
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
-            <span class="text-[10px] font-black uppercase tracking-widest text-purple-300">Stockfish</span>
-            <button class="tool engine" id="btn-engine" onclick="toggleEngine()">Engine OFF</button>
-          </div>
-          <div id="engine-panel" class="hidden">
-            <div class="flex justify-between text-[11px] font-bold mb-1">
-              <span id="eval-text" class="text-slate-300">Eval: —</span>
-              <span id="best-text" class="text-amber-300">Best: —</span>
-            </div>
-            <div class="eval-bar-wrap"><div class="eval-bar" id="eval-bar" style="width:50%"></div></div>
-            <p class="text-[10px] text-slate-500 mt-1">Suggestions & evaluation while you analyze. Purple highlight = engine best move.</p>
-          </div>
+          <p class="text-[10px] text-slate-500 mt-1">Paste PGN, then use ◀ ▶ under the board to step through moves.</p>
         </div>
 
         <!-- Play AI -->
@@ -1039,19 +1034,50 @@ function navPly(target){
 }
 
 /* ═══════════════ STOCKFISH ═══════════════ */
+var enginePendingEval = false;
+var engineLoadTried = 0;
+var ENGINE_URLS = [
+  'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.wasm.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js',
+  'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.wasm.js',
+  'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js'
+];
+
+function setEngineHint(t){
+  var el = document.getElementById('engine-hint');
+  if (el) el.textContent = t;
+}
+
 function initEngine(){
-  if (engine) return;
+  if (engine || engineLoadTried > ENGINE_URLS.length) return;
+  engineLoadTried++;
+  var url = ENGINE_URLS[engineLoadTried - 1];
+  setEngineHint('Loading engine…');
   try {
-    // Lightweight single-thread Stockfish that works without special CORS
-    engine = new Worker('https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js');
+    engine = new Worker(url);
     engine.onmessage = onEngineMessage;
+    engine.onerror = function(err){
+      console.warn('Engine worker error', err);
+      try { engine.terminate(); } catch(e){}
+      engine = null;
+      engineReady = false;
+      if (engineLoadTried < ENGINE_URLS.length) {
+        setTimeout(initEngine, 200);
+      } else {
+        setEngineHint('Engine failed to load on this device/browser');
+        setStatus('Stockfish unavailable — try Chrome/Edge');
+      }
+    };
     engine.postMessage('uci');
-    engine.postMessage('setoption name Contempt value 0');
-    engine.postMessage('setoption name Threads value 1');
-    engine.postMessage('setoption name Hash value 16');
   } catch (e) {
     console.warn('Engine load failed', e);
-    setStatus('Engine unavailable on this device');
+    engine = null;
+    if (engineLoadTried < ENGINE_URLS.length) {
+      setTimeout(initEngine, 200);
+    } else {
+      setEngineHint('Engine unavailable on this device');
+      setStatus('Engine unavailable on this device');
+    }
   }
 }
 
@@ -1059,33 +1085,54 @@ function onEngineMessage(e){
   var line = e.data;
   if (typeof line !== 'string') return;
 
-  if (line === 'uciok') {
+  if (line === 'uciok' || line.indexOf('uciok') !== -1) {
     engineReady = true;
+    setEngineHint('Purple squares = engine suggestion');
+    try {
+      engine.postMessage('setoption name Threads value 1');
+      engine.postMessage('setoption name Hash value 32');
+      engine.postMessage('isready');
+    } catch(err){}
+    if (engineOn || enginePendingEval) {
+      enginePendingEval = false;
+      requestEngineEval();
+    }
+    return;
+  }
+  if (line === 'readyok') {
+    engineReady = true;
+    if (enginePendingEval) {
+      enginePendingEval = false;
+      requestEngineEval();
+    }
     return;
   }
   if (line.indexOf('bestmove') === 0) {
     engineThinking = false;
-    var parts = line.split(' ');
+    var parts = line.split(/\s+/);
     var bm = parts[1];
     if (bm && bm !== '(none)') {
       lastBestMove = bm;
       var from = bm.substring(0,2);
       var to = bm.substring(2,4);
-      document.getElementById('best-text').textContent = 'Best: ' + from + '→' + to;
-      // highlight suggestion squares when engine is on and not in playAI thinking for itself
+      var bestEl = document.getElementById('best-text');
+      if (bestEl) bestEl.textContent = 'Best: ' + from + '→' + to;
       if (engineOn && !playAI) {
-        clearSelectHl();
-        highlightSq(from, 'hl-engine');
-        highlightSq(to, 'hl-engine');
+        // clear only engine highlights, keep marks
+        document.querySelectorAll('#board .hl-engine').forEach(function(el){
+          el.classList.remove('hl-engine');
+        });
+        setTimeout(function(){
+          highlightSq(from, 'hl-engine');
+          highlightSq(to, 'hl-engine');
+        }, 30);
       }
-      // if Play AI is waiting for engine move
       if (playAI && game.turn() === aiSide) {
         applyEngineMove(bm);
       }
     }
     return;
   }
-  // info depth ... score cp/mate ... pv
   if (line.indexOf('info') === 0 && line.indexOf('score') !== -1) {
     var scoreMatch = line.match(/score (cp|mate) (-?\d+)/);
     if (scoreMatch) {
@@ -1096,15 +1143,16 @@ function onEngineMessage(e){
         text = (val > 0 ? 'M' + val : '-M' + Math.abs(val));
         pct = val > 0 ? 95 : 5;
       } else {
-        // cp from white's perspective; flip if black to move for display consistency optional
         var display = val / 100;
+        // show from side-to-move perspective so + means the player to move is better
         if (game && game.turn() === 'b') display = -display;
         text = (display > 0 ? '+' : '') + display.toFixed(2);
-        // map -5..+5 to 0..100 roughly
         pct = Math.max(5, Math.min(95, 50 + display * 10));
       }
-      document.getElementById('eval-text').textContent = 'Eval: ' + text;
-      document.getElementById('eval-bar').style.width = pct + '%';
+      var et = document.getElementById('eval-text');
+      var eb = document.getElementById('eval-bar');
+      if (et) et.textContent = 'Eval: ' + text;
+      if (eb) eb.style.width = pct + '%';
     }
   }
 }
@@ -1112,18 +1160,23 @@ function onEngineMessage(e){
 function toggleEngine(){
   engineOn = !engineOn;
   var btn = document.getElementById('btn-engine');
-  var panel = document.getElementById('engine-panel');
+  var strip = document.getElementById('engine-strip');
   if (engineOn) {
-    btn.classList.add('on');
-    btn.textContent = 'Engine ON';
-    panel.classList.remove('hidden');
+    if (btn) { btn.classList.add('on'); btn.textContent = 'Engine ON'; }
+    if (strip) strip.classList.remove('hidden');
     if (!engine) initEngine();
-    requestEngineEval();
+    if (engineReady) requestEngineEval();
+    else {
+      enginePendingEval = true;
+      setEngineHint('Starting engine…');
+    }
   } else {
-    btn.classList.remove('on');
-    btn.textContent = 'Engine OFF';
-    panel.classList.add('hidden');
-    clearSelectHl();
+    if (btn) { btn.classList.remove('on'); btn.textContent = 'Engine OFF'; }
+    if (strip) strip.classList.add('hidden');
+    document.querySelectorAll('#board .hl-engine').forEach(function(el){
+      el.classList.remove('hl-engine');
+    });
+    enginePendingEval = false;
     if (engine && engineThinking) {
       try { engine.postMessage('stop'); } catch(e){}
     }
@@ -1131,30 +1184,50 @@ function toggleEngine(){
 }
 
 function requestEngineEval(){
-  if (!engineOn || !engine || !engineReady || !game) return;
-  if (playAI && game.turn() === aiSide) return; // AI move search is separate
+  if (!engineOn || !game) return;
+  if (!engine) {
+    enginePendingEval = true;
+    initEngine();
+    return;
+  }
+  if (!engineReady) {
+    enginePendingEval = true;
+    return;
+  }
+  if (playAI && game.turn() === aiSide) return;
   engineSearchId++;
-  var id = engineSearchId;
   engineThinking = true;
+  var et = document.getElementById('eval-text');
+  var bt = document.getElementById('best-text');
+  if (et) et.textContent = 'Eval: …';
+  if (bt) bt.textContent = 'Best: …';
   try {
     engine.postMessage('stop');
-    engine.postMessage('ucinewgame');
+    // Full strength for analysis (disable limit from AI play)
+    engine.postMessage('setoption name UCI_LimitStrength value false');
     engine.postMessage('position fen ' + game.fen());
-    engine.postMessage('go depth 14');
-  } catch(e){}
+    engine.postMessage('go depth 12');
+  } catch(e){
+    console.warn(e);
+  }
 }
 
 function requestEngineMove(elo){
-  if (!engine || !engineReady || !game) return;
+  if (!engine || !game) {
+    if (!engine) initEngine();
+    return;
+  }
+  if (!engineReady) {
+    setTimeout(function(){ requestEngineMove(elo); }, 400);
+    return;
+  }
   engineThinking = true;
   document.getElementById('ai-status').textContent = 'AI thinking (' + elo + ')…';
   try {
     engine.postMessage('stop');
-    engine.postMessage('ucinewgame');
     engine.postMessage('setoption name UCI_LimitStrength value true');
     engine.postMessage('setoption name UCI_Elo value ' + elo);
     engine.postMessage('position fen ' + game.fen());
-    // shorter time for classroom feel
     engine.postMessage('go movetime 900');
   } catch(e){}
 }
