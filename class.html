@@ -27,7 +27,6 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
 #board-wrap{position:relative;max-width:100%;margin:0 auto}
 #board{width:100%;max-width:480px;margin:0 auto}
 #board .board-b72b1{border-radius:10px;box-shadow:0 16px 40px rgba(0,0,0,.45),0 0 0 3px rgba(232,197,71,.25)}
-/* spare pieces room so setup isn't clipped */
 #board .spare-pieces-7492f{padding:8px 0}
 #board .spare-pieces-7492f img{width:12%!important;height:auto!important}
 #draw-canvas{position:absolute;left:50%;transform:translateX(-50%);top:0;z-index:15;pointer-events:none;max-width:480px}
@@ -35,22 +34,26 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
 .hl-green{box-shadow:inset 0 0 0 5px rgba(34,197,94,.9)!important;background:rgba(34,197,94,.32)!important}
 .hl-red{box-shadow:inset 0 0 0 5px rgba(239,68,68,.9)!important;background:rgba(239,68,68,.32)!important}
 .hl-legal{box-shadow:inset 0 0 0 4px rgba(56,189,248,.6)!important}
+.hl-engine{box-shadow:inset 0 0 0 4px rgba(168,85,247,.85)!important;background:rgba(168,85,247,.22)!important}
 .tool{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#e2e8f0;padding:10px 10px;border-radius:12px;font-size:10px;font-weight:800;text-transform:uppercase;cursor:pointer}
 .tool.on{background:rgba(232,197,71,.22);border-color:rgba(232,197,71,.55);color:#fde68a}
 .tool.green.on{background:rgba(34,197,94,.25);border-color:#22c55e;color:#86efac}
 .tool.red.on{background:rgba(239,68,68,.25);border-color:#ef4444;color:#fca5a5}
 .tool.arrow.on{background:rgba(59,130,246,.25);border-color:#3b82f6;color:#93c5fd}
+.tool.engine.on{background:rgba(168,85,247,.28);border-color:#a855f7;color:#e9d5ff}
 .tool.danger{color:#fda4af}
+.tool:disabled{opacity:.4;cursor:not-allowed}
 #chat-box{height:120px;overflow-y:auto;font-size:12px;background:rgba(0,0,0,.25);border-radius:12px;padding:10px}
 .chat-line{margin-bottom:6px}.chat-line b{color:#e8c547}
 .pass-input{letter-spacing:.3em;text-align:center;font-size:1.3rem;font-weight:800}
 .presence-on{color:#34d399}.presence-off{color:#f87171}
+.nav-btn{min-width:42px;padding:8px 10px;font-size:14px}
+.eval-bar-wrap{height:8px;background:rgba(255,255,255,.08);border-radius:6px;overflow:hidden;margin-top:6px}
+.eval-bar{height:100%;background:linear-gradient(90deg,#22c55e,#e8c547,#ef4444);width:50%;transition:width .25s}
 @media(max-width:640px){
   button,.tool{min-height:44px}
-  input{font-size:16px!important}
+  input,select,textarea{font-size:16px!important}
 }
-
-/* Click-only setup: kill native image drag */
 #board img, #board .piece-417db {
   -webkit-user-drag: none !important;
   user-drag: none !important;
@@ -70,7 +73,6 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
   outline-offset: 2px;
   border-radius: 6px;
 }
-
 </style>
 </head>
 <body>
@@ -150,7 +152,6 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
         <button class="tool danger" onclick="emptyBoard()">Clear</button>
       </div>
 
-
       <div class="panel p-3">
         <div class="text-[10px] font-black uppercase text-slate-500 mb-2">Lesson presets (coach)</div>
         <select id="lesson-preset" class="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none mb-2" onchange="loadLessonPreset(this.value)">
@@ -206,6 +207,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
         </div>
       </div>
 
+      <!-- MOVES / PGN / NAV / ENGINE / PLAY AI -->
       <div class="panel p-3">
         <div class="flex justify-between items-center mb-2">
           <span class="text-[10px] font-black uppercase tracking-widest text-slate-500">Moves · PGN</span>
@@ -214,15 +216,66 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
             <button class="tool" onclick="togglePgnLoader()">Load</button>
           </div>
         </div>
+
+        <!-- Navigation -->
+        <div class="flex flex-wrap items-center justify-center gap-1 mb-2">
+          <button class="tool nav-btn" id="btn-first" onclick="navPly(0)" title="Start">⏮</button>
+          <button class="tool nav-btn" id="btn-prev" onclick="navPly(pgnPly-1)" title="Previous">◀</button>
+          <span id="ply-label" class="text-[11px] font-bold text-slate-300 px-2 min-w-[72px] text-center">—</span>
+          <button class="tool nav-btn" id="btn-next" onclick="navPly(pgnPly+1)" title="Next">▶</button>
+          <button class="tool nav-btn" id="btn-last" onclick="navPly(9999)" title="End">⏭</button>
+        </div>
+
         <div id="move-list" class="text-xs font-mono text-slate-400 max-h-28 overflow-y-auto">—</div>
+
         <div id="pgn-loader" class="hidden mt-2">
           <textarea id="pgn-input" rows="4" placeholder="Paste PGN here…&#10;[Event &quot;Lesson&quot;]&#10;1. e4 e5 2. Nf3 …" class="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none font-mono" style="resize:vertical"></textarea>
           <div class="flex gap-2 mt-2">
             <button class="btn-gold" style="padding:10px;font-size:11px" onclick="loadPgnFromBox()">Load on board</button>
             <button class="btn-ghost" style="padding:10px;font-size:11px;width:auto" onclick="togglePgnLoader()">Cancel</button>
           </div>
-          <p class="text-[10px] text-slate-500 mt-1">Works with standard PGN (moves like 1. e4 e5). Invalid lines are skipped when possible.</p>
+          <p class="text-[10px] text-slate-500 mt-1">Works with standard PGN (moves like 1. e4 e5). Then use ◀ ▶ to step through the game.</p>
         </div>
+
+        <!-- Stockfish engine -->
+        <div class="mt-3 pt-3 border-t border-white/10">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <span class="text-[10px] font-black uppercase tracking-widest text-purple-300">Stockfish</span>
+            <button class="tool engine" id="btn-engine" onclick="toggleEngine()">Engine OFF</button>
+          </div>
+          <div id="engine-panel" class="hidden">
+            <div class="flex justify-between text-[11px] font-bold mb-1">
+              <span id="eval-text" class="text-slate-300">Eval: —</span>
+              <span id="best-text" class="text-amber-300">Best: —</span>
+            </div>
+            <div class="eval-bar-wrap"><div class="eval-bar" id="eval-bar" style="width:50%"></div></div>
+            <p class="text-[10px] text-slate-500 mt-1">Suggestions & evaluation while you analyze. Purple highlight = engine best move.</p>
+          </div>
+        </div>
+
+        <!-- Play AI -->
+        <div class="mt-3 pt-3 border-t border-white/10">
+          <div class="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Play vs AI</div>
+          <div class="flex flex-wrap gap-2 mb-2">
+            <select id="ai-level" class="flex-1 bg-black/40 border border-white/10 rounded-xl px-2 py-2 text-xs text-white outline-none">
+              <option value="1500">1500 Elo</option>
+              <option value="1700">1700 Elo</option>
+              <option value="1900" selected>1900 Elo</option>
+              <option value="2000">2000 Elo</option>
+              <option value="2200">2200 Elo</option>
+            </select>
+            <select id="ai-side" class="bg-black/40 border border-white/10 rounded-xl px-2 py-2 text-xs text-white outline-none">
+              <option value="w">You White</option>
+              <option value="b">You Black</option>
+            </select>
+          </div>
+          <div class="flex gap-2">
+            <button class="btn-gold" style="padding:10px;font-size:11px" id="btn-play-ai" onclick="startPlayAI()">Start game</button>
+            <button class="btn-ghost" style="padding:10px;font-size:11px;width:auto" id="btn-stop-ai" onclick="stopPlayAI()" disabled>Stop</button>
+          </div>
+          <p id="ai-status" class="text-[10px] text-slate-500 mt-1">Pick strength & side, then Start. Legal moves only.</p>
+        </div>
+
         <div id="status" class="text-sm font-bold text-amber-400 mt-2">Teach mode</div>
       </div>
 
@@ -255,11 +308,31 @@ let markMode=null, sourceSq=null, arrowFrom=null;
 let marks={green:[], red:[], arrows:[]};
 let lightSq='#f0d9b5', darkSq='#b58863';
 let applyingRemote=false;
-let spareSelected=null; // setup: 'wP' etc from spare tray
-let boardHistory=[]; // FEN snapshots for undo
+let spareSelected=null;
+let boardHistory=[];
 const HISTORY_MAX=40;
 const canvas=document.getElementById('draw-canvas');
 const ctx=canvas.getContext('2d');
+
+/* ── PGN navigation state ── */
+let pgnGame = null;          // full Chess instance of loaded PGN
+let pgnHistory = [];         // verbose history array
+let pgnFens = [];            // fen after each ply (index 0 = start)
+let pgnPly = 0;              // current ply shown (0 = start)
+
+/* ── Stockfish ── */
+let engine = null;
+let engineOn = false;
+let engineReady = false;
+let engineThinking = false;
+let lastBestMove = null;
+let engineSearchId = 0;
+
+/* ── Play AI ── */
+let playAI = false;
+let aiSide = 'b';           // color the engine plays
+let aiElo = 1900;
+let userSide = 'w';
 
 function showPass(){
   const n=document.getElementById('user-name').value.trim();
@@ -313,6 +386,7 @@ function verifyAccess(){
   } catch(e) {}
   listenChat();
   startPresenceHeartbeat();
+  initEngine();
   setTimeout(function(){
     if(!isCoach){
       setStatus('Next: tap Join coach audio so you can hear the coach');
@@ -352,7 +426,7 @@ function initBoard(){
 
   var cfg = {
     position: pos,
-    draggable: false,  // CLICK ONLY — no drag (stops board scrolling on mobile)
+    draggable: false,
     sparePieces: mode === 'setup',
     pieceTheme: pieceTheme
   };
@@ -366,7 +440,6 @@ function initBoard(){
     try { board.resize(); } catch (e) {}
     resizeCanvas();
     redrawMarks();
-    // Force no-drag on every piece image (setup trays + board)
     var root = document.getElementById('board');
     if (root) {
       root.querySelectorAll('img').forEach(function(img){
@@ -377,7 +450,6 @@ function initBoard(){
     bindSpareClicks();
     boardHistory = [];
   }, 120);
-  // spare pieces sometimes render late
   setTimeout(bindSpareClicks, 350);
   setTimeout(bindSpareClicks, 700);
 }
@@ -399,14 +471,10 @@ function bindClicks(){
   var root = document.getElementById('board');
   if (!root) return;
   $(root).off('.mm');
-  // Prevent any drag starting on pieces
   $(root).on('dragstart.mm', 'img', function(e){ e.preventDefault(); return false; });
-  $(root).on('mousedown.mm touchstart.mm', 'img', function(e){
-    // stop chessboardjs internal drag if any
-  });
+  $(root).on('mousedown.mm touchstart.mm', 'img', function(e){});
   $(root).on('click.mm', function (e) {
     var t = e.target;
-    // spare piece click handled separately
     if ($(t).closest('.spare-pieces-7492f').length) return;
     var sq = squareFromEventTarget(t);
     if (sq) onSquareClick(sq);
@@ -431,7 +499,6 @@ function bindSpareClicks(){
       if (m) piece = m[1].toLowerCase() + m[2].toUpperCase();
     }
     if (!piece) {
-      // chessboardjs class piece-wp etc
       var cls = ($img.attr('class') || '') + ' ' + ($img.parent().attr('class') || '');
       var m2 = cls.match(/([wb][PRNBQKprnbqk])/);
       if (m2) {
@@ -443,7 +510,6 @@ function bindSpareClicks(){
       setStatus('Could not read piece — try again');
       return;
     }
-    // normalize: wP style
     piece = piece.charAt(0).toLowerCase() + piece.charAt(1).toUpperCase();
     spareSelected = piece;
     sourceSq = null;
@@ -457,7 +523,15 @@ function bindSpareClicks(){
 function onSquareClick(sq) {
   if (!sq || !board) return;
 
-  // Marks
+  // In play AI: only allow moves on user's turn and legal mode behaviour
+  if (playAI) {
+    if (game.turn() !== userSide) {
+      setStatus('Wait for AI…');
+      return;
+    }
+    // force legal handling below
+  }
+
   if (markMode === 'green' || markMode === 'red') {
     toggleMark(markMode, sq);
     return;
@@ -481,8 +555,7 @@ function onSquareClick(sq) {
     return;
   }
 
-  // SETUP: place from spare tray or move/remove on board
-  if (mode === 'setup') {
+  if (mode === 'setup' && !playAI) {
     var pos = board.position();
     if (spareSelected) {
       captureHistory();
@@ -505,7 +578,6 @@ function onSquareClick(sq) {
       return;
     }
     if (sourceSq === sq) {
-      // remove piece
       captureHistory();
       delete pos[sq];
       board.position(pos, false);
@@ -515,7 +587,6 @@ function onSquareClick(sq) {
       setStatus('Removed · Undo if wrong');
       return;
     }
-    // move piece
     captureHistory();
     var piece = pos[sourceSq];
     delete pos[sourceSq];
@@ -528,21 +599,21 @@ function onSquareClick(sq) {
     return;
   }
 
-  // TEACH / LEGAL — click to move only
+  // TEACH / LEGAL / PLAY AI
   if (!sourceSq) {
     var pos0 = board.position();
     if (!pos0[sq]) return;
-    if (mode === 'legal') {
+    if (mode === 'legal' || playAI) {
       var p = game.get(sq);
       if (!p || p.color !== game.turn()) {
-        setStatus('Wrong side — switch to Teach for free moves');
+        setStatus(playAI ? 'Not your piece' : 'Wrong side — switch to Teach for free moves');
         return;
       }
     }
     sourceSq = sq;
     clearSelectHl();
     highlightSq(sq, 'hl-select');
-    if (mode === 'legal') {
+    if (mode === 'legal' || playAI) {
       game.moves({ square: sq, verbose: true }).forEach(function (m) {
         highlightSq(m.to, 'hl-legal');
       });
@@ -559,7 +630,7 @@ function onSquareClick(sq) {
     return;
   }
 
-  if (mode === 'teach') {
+  if (mode === 'teach' && !playAI) {
     var posT = board.position();
     var pc = posT[sourceSq];
     if (!pc) { sourceSq = null; clearSelectHl(); return; }
@@ -577,11 +648,12 @@ function onSquareClick(sq) {
     clearSelectHl();
     updateMoveUI();
     pushState();
+    requestEngineEval();
     setStatus('Moved to ' + sq);
     return;
   }
 
-  // legal
+  // legal or playAI
   var move = game.move({ from: sourceSq, to: sq, promotion: 'q' });
   sourceSq = null;
   clearSelectHl();
@@ -589,8 +661,16 @@ function onSquareClick(sq) {
     captureHistory();
     board.position(game.fen());
     updateMoveUI();
+    // keep pgn nav in sync if we were stepping a loaded game and then moved
+    if (pgnGame && pgnPly < pgnHistory.length) {
+      // user branched — clear navigation state or leave as is
+    }
     pushState();
-    setStatus(move.san + ' · Undo if wrong');
+    requestEngineEval();
+    setStatus(move.san + (playAI ? ' · AI thinking…' : ' · Undo if wrong'));
+    if (playAI) {
+      setTimeout(makeAIMove, 350);
+    }
   } else {
     applyMarkClasses();
     setStatus('Illegal move');
@@ -602,8 +682,8 @@ function highlightSq(sq, cls){
   if(el) el.classList.add(cls);
 }
 function clearSelectHl(){
-  document.querySelectorAll('#board .hl-select, #board .hl-legal').forEach(function(el){
-    el.classList.remove('hl-select','hl-legal');
+  document.querySelectorAll('#board .hl-select, #board .hl-legal, #board .hl-engine').forEach(function(el){
+    el.classList.remove('hl-select','hl-legal','hl-engine');
   });
 }
 function setStatus(t){ var s=document.getElementById('status'); if(s) s.textContent=t; }
@@ -667,7 +747,6 @@ function resizeCanvas(){
   if(w<10) return;
   canvas.width=w; canvas.height=h;
   canvas.style.width=w+'px'; canvas.style.height=h+'px';
-  // align canvas over board element
   var wrap=document.getElementById('board-wrap');
   var br=el.getBoundingClientRect(), wr=wrap.getBoundingClientRect();
   canvas.style.left=(br.left-wr.left)+'px';
@@ -684,6 +763,7 @@ function updateMoveUI(){
     }
     document.getElementById('move-list').innerHTML=html||'—';
   }catch(e){}
+  updatePlyLabel();
 }
 
 function pushState(){
@@ -704,7 +784,7 @@ function listenRoom(){
       if(!marks.arrows) marks.arrows=[];
       redrawMarks();
     }
-    if(d.fen && board && !applyingRemote){
+    if(d.fen && board && !applyingRemote && !playAI){
       var r=String(d.fen).split(' ')[0];
       var l=String(board.fen()).split(' ')[0];
       if(r!==l){
@@ -716,16 +796,15 @@ function listenRoom(){
         }catch(e){}
         updateMoveUI();
         applyingRemote=false;
+        requestEngineEval();
       }
     }
   }, function(){ setStatus('Connection issue'); });
 }
 
-
 function snapshotFen(){
   try { return board ? board.fen() : ''; } catch(e){ return ''; }
 }
-/** Call BEFORE changing the board so Undo can restore */
 function captureHistory(){
   if (!board) return;
   var fen = snapshotFen();
@@ -733,8 +812,11 @@ function captureHistory(){
   boardHistory.push(fen);
   if (boardHistory.length > HISTORY_MAX) boardHistory.shift();
 }
-function pushHistory(){ captureHistory(); }
 function undoBoard(){
+  if (playAI) {
+    setStatus('Use Stop AI first, or load a new game');
+    return;
+  }
   if (!boardHistory.length) {
     setStatus('Nothing to undo');
     return;
@@ -755,10 +837,15 @@ function undoBoard(){
   applyingRemote = false;
   updateMoveUI();
   pushState();
+  requestEngineEval();
   setStatus('Undone — tap Undo again for earlier position');
 }
 
 function setMode(m){
+  if (playAI) {
+    setStatus('Stop Play AI first');
+    return;
+  }
   mode=m; markMode=null; sourceSq=null; arrowFrom=null;
   document.getElementById('btn-teach').classList.toggle('on', m==='teach');
   document.getElementById('btn-legal').classList.toggle('on', m==='legal');
@@ -779,16 +866,21 @@ function setMode(m){
 
 function flipBoard(){ board.orientation(board.orientation()==='white'?'black':'white'); setTimeout(redrawMarks,80); }
 function resetStart(){
+  if (playAI) stopPlayAI();
   game=new Chess(); mode='teach'; marks={green:[],red:[],arrows:[]}; boardHistory=[];
+  pgnGame=null; pgnHistory=[]; pgnFens=[]; pgnPly=0;
   document.getElementById('btn-teach').classList.add('on');
   document.getElementById('btn-legal').classList.remove('on');
   document.getElementById('btn-setup').classList.remove('on');
   initBoard(); updateMoveUI(); pushState(); redrawMarks();
+  requestEngineEval();
   setStatus('Start position');
 }
 function emptyBoard(){
+  if (playAI) stopPlayAI();
   boardHistory=[];
   mode='setup';
+  pgnGame=null; pgnHistory=[]; pgnFens=[]; pgnPly=0;
   document.getElementById('btn-setup').classList.add('on');
   document.getElementById('btn-teach').classList.remove('on');
   document.getElementById('btn-legal').classList.remove('on');
@@ -831,10 +923,10 @@ function loadPgnFromBox(){
   if(!text){ alert('Paste a PGN first'); return; }
   loadPgnText(text);
 }
-/** Load PGN onto the shared board and sync to class */
+
 function loadPgnText(text){
   if(!text) return;
-  // Prefer full load_pgn; fall back to stripping headers / replaying SANs
+  if (playAI) stopPlayAI();
   var g = new Chess();
   var ok = false;
   try {
@@ -842,7 +934,6 @@ function loadPgnText(text){
   } catch (e) { ok = false; }
   if(!ok){
     try {
-      // Strip tags and comments, keep move text
       var clean = text.replace(/\[[^\]]*\]/g, ' ')
         .replace(/\{[^}]*\}/g, ' ')
         .replace(/\([^)]*\)/g, ' ')
@@ -865,8 +956,22 @@ function loadPgnText(text){
     setStatus('PGN load failed');
     return;
   }
+
+  // Build navigation arrays
+  pgnGame = g;
+  pgnHistory = g.history({ verbose: true });
+  pgnFens = [];
+  var replay = new Chess();
+  pgnFens.push(replay.fen());
+  for (var i = 0; i < pgnHistory.length; i++) {
+    replay.move(pgnHistory[i]);
+    pgnFens.push(replay.fen());
+  }
+  pgnPly = pgnHistory.length; // start at end of game
+
   captureHistory();
-  game = g;
+  game = new Chess();
+  try { game.load_pgn(g.pgn(), { sloppy: true }); } catch(e) { game = g; }
   mode = 'teach';
   document.getElementById('btn-teach').classList.add('on');
   document.getElementById('btn-legal').classList.remove('on');
@@ -882,10 +987,265 @@ function loadPgnText(text){
   redrawMarks();
   updateMoveUI();
   pushState();
-  var n = game.history().length;
-  setStatus('PGN loaded · ' + n + ' half-moves · synced to class');
+  var n = pgnHistory.length;
+  setStatus('PGN loaded · ' + n + ' half-moves · use ◀ ▶ to step');
   var loader=document.getElementById('pgn-loader');
   if(loader) loader.classList.add('hidden');
+  requestEngineEval();
+}
+
+function updatePlyLabel(){
+  var el = document.getElementById('ply-label');
+  if (!el) return;
+  if (!pgnHistory.length) {
+    el.textContent = '—';
+    return;
+  }
+  el.textContent = pgnPly + ' / ' + pgnHistory.length;
+}
+
+function navPly(target){
+  if (!pgnFens.length) {
+    setStatus('Load a PGN first');
+    return;
+  }
+  if (playAI) {
+    setStatus('Stop Play AI to navigate PGN');
+    return;
+  }
+  var max = pgnHistory.length;
+  if (target < 0) target = 0;
+  if (target > max) target = max;
+  pgnPly = target;
+
+  var fen = pgnFens[pgnPly];
+  applyingRemote = true;
+  try {
+    game.load(fen);
+  } catch(e) {
+    game = new Chess(fen);
+  }
+  board.position(game.fen(), false);
+  applyingRemote = false;
+  sourceSq = null;
+  clearSelectHl();
+  updateMoveUI();
+  pushState();
+  requestEngineEval();
+
+  if (pgnPly === 0) setStatus('Start of game');
+  else if (pgnPly === max) setStatus('End of game · ' + (pgnHistory[pgnPly-1] ? pgnHistory[pgnPly-1].san : ''));
+  else setStatus('Move ' + pgnPly + ': ' + (pgnHistory[pgnPly-1] ? pgnHistory[pgnPly-1].san : ''));
+}
+
+/* ═══════════════ STOCKFISH ═══════════════ */
+function initEngine(){
+  if (engine) return;
+  try {
+    // Lightweight single-thread Stockfish that works without special CORS
+    engine = new Worker('https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js');
+    engine.onmessage = onEngineMessage;
+    engine.postMessage('uci');
+    engine.postMessage('setoption name Contempt value 0');
+    engine.postMessage('setoption name Threads value 1');
+    engine.postMessage('setoption name Hash value 16');
+  } catch (e) {
+    console.warn('Engine load failed', e);
+    setStatus('Engine unavailable on this device');
+  }
+}
+
+function onEngineMessage(e){
+  var line = e.data;
+  if (typeof line !== 'string') return;
+
+  if (line === 'uciok') {
+    engineReady = true;
+    return;
+  }
+  if (line.indexOf('bestmove') === 0) {
+    engineThinking = false;
+    var parts = line.split(' ');
+    var bm = parts[1];
+    if (bm && bm !== '(none)') {
+      lastBestMove = bm;
+      var from = bm.substring(0,2);
+      var to = bm.substring(2,4);
+      document.getElementById('best-text').textContent = 'Best: ' + from + '→' + to;
+      // highlight suggestion squares when engine is on and not in playAI thinking for itself
+      if (engineOn && !playAI) {
+        clearSelectHl();
+        highlightSq(from, 'hl-engine');
+        highlightSq(to, 'hl-engine');
+      }
+      // if Play AI is waiting for engine move
+      if (playAI && game.turn() === aiSide) {
+        applyEngineMove(bm);
+      }
+    }
+    return;
+  }
+  // info depth ... score cp/mate ... pv
+  if (line.indexOf('info') === 0 && line.indexOf('score') !== -1) {
+    var scoreMatch = line.match(/score (cp|mate) (-?\d+)/);
+    if (scoreMatch) {
+      var type = scoreMatch[1];
+      var val = parseInt(scoreMatch[2], 10);
+      var text, pct;
+      if (type === 'mate') {
+        text = (val > 0 ? 'M' + val : '-M' + Math.abs(val));
+        pct = val > 0 ? 95 : 5;
+      } else {
+        // cp from white's perspective; flip if black to move for display consistency optional
+        var display = val / 100;
+        if (game && game.turn() === 'b') display = -display;
+        text = (display > 0 ? '+' : '') + display.toFixed(2);
+        // map -5..+5 to 0..100 roughly
+        pct = Math.max(5, Math.min(95, 50 + display * 10));
+      }
+      document.getElementById('eval-text').textContent = 'Eval: ' + text;
+      document.getElementById('eval-bar').style.width = pct + '%';
+    }
+  }
+}
+
+function toggleEngine(){
+  engineOn = !engineOn;
+  var btn = document.getElementById('btn-engine');
+  var panel = document.getElementById('engine-panel');
+  if (engineOn) {
+    btn.classList.add('on');
+    btn.textContent = 'Engine ON';
+    panel.classList.remove('hidden');
+    if (!engine) initEngine();
+    requestEngineEval();
+  } else {
+    btn.classList.remove('on');
+    btn.textContent = 'Engine OFF';
+    panel.classList.add('hidden');
+    clearSelectHl();
+    if (engine && engineThinking) {
+      try { engine.postMessage('stop'); } catch(e){}
+    }
+  }
+}
+
+function requestEngineEval(){
+  if (!engineOn || !engine || !engineReady || !game) return;
+  if (playAI && game.turn() === aiSide) return; // AI move search is separate
+  engineSearchId++;
+  var id = engineSearchId;
+  engineThinking = true;
+  try {
+    engine.postMessage('stop');
+    engine.postMessage('ucinewgame');
+    engine.postMessage('position fen ' + game.fen());
+    engine.postMessage('go depth 14');
+  } catch(e){}
+}
+
+function requestEngineMove(elo){
+  if (!engine || !engineReady || !game) return;
+  engineThinking = true;
+  document.getElementById('ai-status').textContent = 'AI thinking (' + elo + ')…';
+  try {
+    engine.postMessage('stop');
+    engine.postMessage('ucinewgame');
+    engine.postMessage('setoption name UCI_LimitStrength value true');
+    engine.postMessage('setoption name UCI_Elo value ' + elo);
+    engine.postMessage('position fen ' + game.fen());
+    // shorter time for classroom feel
+    engine.postMessage('go movetime 900');
+  } catch(e){}
+}
+
+function applyEngineMove(uci){
+  if (!uci || uci.length < 4) return;
+  var from = uci.substring(0,2);
+  var to = uci.substring(2,4);
+  var promo = uci.length > 4 ? uci[4] : 'q';
+  var move = game.move({ from: from, to: to, promotion: promo });
+  if (!move) {
+    setStatus('AI move failed');
+    document.getElementById('ai-status').textContent = 'AI error — try again';
+    return;
+  }
+  captureHistory();
+  board.position(game.fen());
+  updateMoveUI();
+  pushState();
+  setStatus('AI: ' + move.san);
+  document.getElementById('ai-status').textContent = 'Your turn (' + (userSide === 'w' ? 'White' : 'Black') + ')';
+  if (game.game_over()) {
+    var msg = game.in_checkmate() ? 'Checkmate!' : game.in_draw() ? 'Draw' : 'Game over';
+    setStatus(msg);
+    document.getElementById('ai-status').textContent = msg;
+  }
+  // after AI move, if engine analysis is on, refresh eval
+  if (engineOn) requestEngineEval();
+}
+
+/* ═══════════════ PLAY AI ═══════════════ */
+function startPlayAI(){
+  if (!engine) initEngine();
+  aiElo = parseInt(document.getElementById('ai-level').value, 10) || 1900;
+  userSide = document.getElementById('ai-side').value;
+  aiSide = userSide === 'w' ? 'b' : 'w';
+
+  playAI = true;
+  mode = 'legal';
+  document.getElementById('btn-legal').classList.add('on');
+  document.getElementById('btn-teach').classList.remove('on');
+  document.getElementById('btn-setup').classList.remove('on');
+  document.getElementById('btn-play-ai').disabled = true;
+  document.getElementById('btn-stop-ai').disabled = false;
+  document.getElementById('ai-level').disabled = true;
+  document.getElementById('ai-side').disabled = true;
+
+  // fresh game
+  game = new Chess();
+  pgnGame = null; pgnHistory = []; pgnFens = []; pgnPly = 0;
+  marks = {green:[], red:[], arrows:[]};
+  board.position('start', false);
+  if (userSide === 'b') board.orientation('black');
+  else board.orientation('white');
+  updateMoveUI();
+  pushState();
+  redrawMarks();
+  setStatus('Play AI · ' + aiElo + ' · you are ' + (userSide === 'w' ? 'White' : 'Black'));
+  document.getElementById('ai-status').textContent = userSide === 'w' ? 'Your turn (White)' : 'AI moves first…';
+  document.getElementById('move-hint').textContent = 'Play AI: legal moves only. Tap your piece then destination.';
+
+  if (game.turn() === aiSide) {
+    setTimeout(function(){ makeAIMove(); }, 500);
+  }
+}
+
+function stopPlayAI(){
+  playAI = false;
+  document.getElementById('btn-play-ai').disabled = false;
+  document.getElementById('btn-stop-ai').disabled = true;
+  document.getElementById('ai-level').disabled = false;
+  document.getElementById('ai-side').disabled = false;
+  document.getElementById('ai-status').textContent = 'Pick strength & side, then Start.';
+  if (engine && engineThinking) {
+    try { engine.postMessage('stop'); } catch(e){}
+  }
+  // reset strength limiter for analysis
+  try {
+    engine.postMessage('setoption name UCI_LimitStrength value false');
+  } catch(e){}
+  setStatus('Play AI stopped · Teach / Legal available');
+  document.getElementById('move-hint').textContent = 'Tap a piece, then tap a square (no dragging).';
+}
+
+function makeAIMove(){
+  if (!playAI || game.turn() !== aiSide) return;
+  if (game.game_over()) {
+    document.getElementById('ai-status').textContent = 'Game over';
+    return;
+  }
+  requestEngineMove(aiElo);
 }
 
 function listenChat(){
@@ -907,7 +1267,6 @@ function sendChat(){
   document.getElementById('chat-input').value='';
 }
 
-/** Full-length voice: open Jitsi in a real tab (NOT iframe — iframe is capped ~5 min) */
 var jitsiApi = null;
 
 function jitsiRoomUrl(name){
@@ -921,7 +1280,6 @@ function jitsiRoomUrl(name){
     '&interfaceConfig.DISABLE_JOIN_LEAVE_NOTIFICATIONS=false';
 }
 
-/** Same-page audio — board and tools stay visible */
 function startInPageAudio(){
   var wrap = document.getElementById('jitsi-wrap');
   var box = document.getElementById('jitsi-container');
@@ -1005,7 +1363,6 @@ function startPresenceHeartbeat(){
   window._presenceIv=setInterval(function(){ setPresence('online'); }, 45000);
 }
 
-
 const LESSONS = {
   start: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR',
   scholar: 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR',
@@ -1017,23 +1374,27 @@ const LESSONS = {
 };
 function loadLessonPreset(key){
   if (!key || !board) return;
+  if (playAI) stopPlayAI();
   var fen = LESSONS[key];
   if (!fen) return;
   captureHistory();
   board.position(fen, false);
   try { game = new Chess(fen + ' w - - 0 1'); } catch(e) {}
   mode = 'teach';
+  pgnGame=null; pgnHistory=[]; pgnFens=[]; pgnPly=0;
   document.getElementById('btn-teach').classList.add('on');
   document.getElementById('btn-legal').classList.remove('on');
   document.getElementById('btn-setup').classList.remove('on');
   marks = {green:[], red:[], arrows:[]};
   redrawMarks();
   pushState();
+  requestEngineEval();
   setStatus('Lesson: ' + key);
 }
 
 function exitClass(){
   if(!isCoach) setPresence('offline');
+  if (engine) { try { engine.terminate(); } catch(e){} }
   location.href='akingapp.html';
 }
 
