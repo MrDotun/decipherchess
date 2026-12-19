@@ -1,0 +1,1451 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Chess Course Maker — Visual Stage Builder</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --panel: #ffffff;
+    --border: #d9e0e8;
+    --text: #1d2733;
+    --muted: #637080;
+    --accent: #3b6ea5;
+    --accent-hover: #2d5887;
+    --light-sq: #f0d9b5;
+    --dark-sq: #b58863;
+    --green-hl: #9bc700;
+    --yellow-hl: #f6f669;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Top Bar */
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    z-index: 10;
+  }
+  .brand {
+    font-weight: 800;
+    font-size: 1.05rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #1f3b5c;
+  }
+  .brand span.logo {
+    background: var(--accent);
+    color: #fff;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+  }
+  header input.course-title {
+    flex: 1;
+    min-width: 180px;
+    max-width: 340px;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    font-weight: 600;
+    font-size: 0.92rem;
+  }
+  .top-actions {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+    flex-wrap: wrap;
+  }
+  button {
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--text);
+    padding: 7px 12px;
+    border-radius: 7px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    transition: 0.15s;
+  }
+  button:hover { background: #eef3f8; }
+  button.primary {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  button.primary:hover { background: var(--accent-hover); }
+  button.danger {
+    color: #b3261e;
+    border-color: #f0c2be;
+    background: #fff5f5;
+  }
+  button.danger:hover { background: #fde8e7; }
+  button.active {
+    background: #dce8f5;
+    border-color: var(--accent);
+    color: #173a63;
+  }
+
+  /* Main Workspace */
+  .workspace {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 270px 1fr 340px;
+    gap: 14px;
+    padding: 14px;
+    overflow: hidden;
+  }
+  @media (max-width: 1100px) {
+    body { overflow: auto; height: auto; }
+    .workspace { grid-template-columns: 1fr; overflow: visible; }
+    .sidebar, .right-panel { max-height: none !important; }
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+  }
+  .card h3 {
+    margin: 0 0 10px 0;
+    font-size: 0.9rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  /* Sidebar Stage List */
+  .sidebar {
+    overflow: hidden;
+  }
+  .stage-list {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-right: 4px;
+    margin-bottom: 10px;
+  }
+  .stage-item {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    cursor: pointer;
+    background: #fafbfd;
+    transition: 0.12s;
+  }
+  .stage-item:hover { border-color: #b7c8dc; }
+  .stage-item.selected {
+    background: #e7f1fc;
+    border-color: var(--accent);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .stage-item .st-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 700;
+    font-size: 0.84rem;
+    margin-bottom: 3px;
+  }
+  .stage-item .st-desc {
+    font-size: 0.76rem;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stage-controls {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  /* Center Editor */
+  .editor-area {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    align-items: center;
+  }
+  .editor-top-fields {
+    width: 100%;
+    max-width: 560px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .editor-top-fields input,
+  .editor-top-fields textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    font-family: inherit;
+    font-size: 0.9rem;
+  }
+  .editor-top-fields textarea {
+    resize: vertical;
+    min-height: 58px;
+  }
+  label.small-label {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--muted);
+    display: block;
+    margin-bottom: 3px;
+  }
+
+  /* Toolbars */
+  .tool-tabs {
+    display: flex;
+    gap: 6px;
+    width: 100%;
+    max-width: 560px;
+    background: #e9eef4;
+    padding: 4px;
+    border-radius: 9px;
+  }
+  .tool-tabs button {
+    flex: 1;
+    border: none;
+    background: transparent;
+    padding: 7px 6px;
+    border-radius: 6px;
+    font-size: 0.82rem;
+  }
+  .tool-tabs button.active {
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+    color: #173a63;
+  }
+
+  .palette {
+    width: 100%;
+    max-width: 560px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .palette-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .palette-row .row-label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--muted);
+    width: 48px;
+  }
+  .piece-btn, .tool-btn {
+    width: 38px;
+    height: 38px;
+    padding: 3px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: #f9fbfd;
+  }
+  .piece-btn.active, .tool-btn.active {
+    background: #dce8f5;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(59,110,165,0.25);
+  }
+  .piece-btn svg, .piece-btn img {
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  .color-swatch {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 1px #bbc;
+    cursor: pointer;
+  }
+  .color-swatch.active {
+    box-shadow: 0 0 0 2px var(--accent);
+  }
+
+  /* Chessboard */
+  .board-wrap {
+    width: 100%;
+    max-width: 520px;
+    aspect-ratio: 1 / 1;
+    position: relative;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+    user-select: none;
+    touch-action: none;
+  }
+  .board-grid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+    width: 100%;
+    height: 100%;
+  }
+  .square {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .square.light { background: var(--light-sq); }
+  .square.dark { background: var(--dark-sq); }
+
+  .square .coord-file,
+  .square .coord-rank {
+    position: absolute;
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.75;
+    pointer-events: none;
+    line-height: 1;
+  }
+  .square .coord-file { bottom: 3px; right: 4px; }
+  .square .coord-rank { top: 3px; left: 4px; }
+  .square.light .coord-file, .square.light .coord-rank { color: #9c6b3f; }
+  .square.dark .coord-file, .square.dark .coord-rank { color: #f0d9b5; }
+
+  .square .hl-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .piece-layer {
+    width: 86%;
+    height: 86%;
+    position: relative;
+    z-index: 2;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .piece-layer svg {
+    width: 100%;
+    height: 100%;
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,0.35));
+  }
+
+  .svg-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  /* FEN Bar */
+  .fen-bar {
+    width: 100%;
+    max-width: 560px;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .fen-bar input {
+    flex: 1;
+    min-width: 180px;
+    padding: 6px 9px;
+    font-family: monospace;
+    font-size: 0.78rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+
+  /* Right Panel: Preview & Export */
+  .right-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+  }
+  .preview-card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .preview-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 700;
+    font-size: 0.92rem;
+    color: #1f3247;
+    border-bottom: 1px solid #eef1f5;
+    padding-bottom: 8px;
+  }
+  .preview-board-wrap {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: 8px;
+    overflow: hidden;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+  }
+  .preview-instruction {
+    font-size: 0.93rem;
+    line-height: 1.45;
+    color: #24303f;
+    white-space: pre-wrap;
+    min-height: 42px;
+    padding: 4px 2px;
+  }
+  .export-box {
+    width: 100%;
+    height: 170px;
+    font-family: monospace;
+    font-size: 0.76rem;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    resize: vertical;
+    background: #f8fafc;
+    color: #1d2733;
+  }
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: #1f3b5c;
+    color: #fff;
+    padding: 9px 16px;
+    border-radius: 8px;
+    font-size: 0.86rem;
+    font-weight: 600;
+    opacity: 0;
+    pointer-events: none;
+    transition: 0.25s;
+    z-index: 999;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="logo">♞</span>
+    Chess Course Maker
+  </div>
+  <input id="courseTitleInput" class="course-title" value="London System in 54 Lessons" placeholder="Course Title..." />
+  <div class="top-actions">
+    <button id="btnNewStage" class="primary">+ Add Stage</button>
+    <button id="btnDuplicateStage">Duplicate</button>
+    <button id="btnCopyAI" class="primary">📋 Copy All for AI</button>
+    <button id="btnDownloadJSON">⬇️ Save JSON</button>
+    <button id="btnImportJSON">⬆️ Load JSON</button>
+    <input type="file" id="fileInputJSON" accept=".json" style="display:none" />
+  </div>
+</header>
+
+<div class="workspace">
+
+  <!-- LEFT: Stage list -->
+  <aside class="card sidebar">
+    <h3>
+      <span>Lessons / Stages</span>
+      <span id="stageCountBadge" style="font-size:0.78rem;color:#3b6ea5">0</span>
+    </h3>
+    <div id="stageList" class="stage-list"></div>
+    <div class="stage-controls">
+      <button id="btnMoveUp" title="Move stage up">⬆ Up</button>
+      <button id="btnMoveDown" title="Move stage down">⬇ Down</button>
+      <button id="btnDeleteStage" class="danger" style="margin-left:auto">Delete</button>
+    </div>
+  </aside>
+
+  <!-- CENTER: Stage Editor & Board -->
+  <main class="editor-area">
+    <div class="editor-top-fields">
+      <div>
+        <label class="small-label">Chapter / Stage Title (shows at top like screenshot)</label>
+        <input id="stageTitleInput" placeholder="2. Section 1: London System against d5 setups" />
+      </div>
+      <div>
+        <label class="small-label">Instruction / Question for Kids (shows below board)</label>
+        <textarea id="stageInstructionInput" placeholder="What would you play in this position?"></textarea>
+      </div>
+    </div>
+
+    <!-- Mode Tabs -->
+    <div class="tool-tabs">
+      <button data-mode="pieces" class="active">🧩 Place Pieces</button>
+      <button data-mode="highlight">🟩 Highlights</button>
+      <button data-mode="arrow">➡️ Arrows / Circles</button>
+    </div>
+
+    <!-- Contextual Palette -->
+    <div id="paletteBox" class="palette"></div>
+
+    <!-- Interactive Board -->
+    <div class="board-wrap" id="boardWrap">
+      <div class="board-grid" id="boardGrid"></div>
+      <svg class="svg-overlay" id="svgOverlay" viewBox="0 0 800 800"></svg>
+    </div>
+
+    <!-- FEN Controls -->
+    <div class="fen-bar">
+      <input id="fenInput" type="text" placeholder="FEN..." />
+      <button id="btnApplyFen">Apply FEN</button>
+      <button id="btnTurnToggle" title="Switch side to move">White to move</button>
+      <button id="btnFlipBoard">🔄 Flip</button>
+    </div>
+  </main>
+
+  <!-- RIGHT: Live Preview & Export -->
+  <aside class="right-panel">
+    <div class="preview-card">
+      <div class="preview-header">
+        <span id="previewTitle">1. 🎉 Welcome!</span>
+      </div>
+      <div class="preview-board-wrap" id="previewBoard"></div>
+      <div id="previewInstruction" class="preview-instruction"></div>
+    </div>
+
+    <div class="card">
+      <h3>
+        <span>Export Data (FEN + Text + Annotations)</span>
+      </h3>
+      <textarea id="exportTextarea" class="export-box" readonly></textarea>
+      <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+        <button id="btnCopyExport" class="primary" style="flex:1">Copy Text</button>
+        <button id="btnCopyJSON" style="flex:1">Copy JSON</button>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<div id="toast" class="toast">Copied!</div>
+
+<script>
+/* ============================================================
+   SVG CHESS PIECES (Clean Lichess-style vector symbols)
+   ============================================================ */
+const PIECE_SVGS = {
+  wK: `<svg viewBox="0 0 45 45"><g fill="#fff" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z"/><path d="M11.5 30c5.5-3 15.5-3 21 0M11.5 33.5c5.5-3 15.5-3 21 0M11.5 37c5.5-3 15.5-3 21 0"/></g></svg>`,
+  wQ: `<svg viewBox="0 0 45 45"><g fill="#fff" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15L14 11v14L7 14l2 12z"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/><path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none"/><circle cx="6" cy="12" r="2"/><circle cx="14" cy="9" r="2"/><circle cx="22.5" cy="8" r="2"/><circle cx="31" cy="9" r="2"/><circle cx="39" cy="12" r="2"/></g></svg>`,
+  wR: `<svg viewBox="0 0 45 45"><g fill="#fff" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5"/><path d="M34 14l-3 3H14l-3-3"/><path d="M31 17v12.5H14V17"/><path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/><path d="M11 14h23" fill="none"/></g></svg>`,
+  wB: `<svg viewBox="0 0 45 45"><g fill="#fff" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g fill="#fff" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke-linejoin="miter"/></g></svg>`,
+  wN: `<svg viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#fff"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#fff"/><path d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0zM14.933 15.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5z" fill="#000" stroke="#000"/></g></svg>`,
+  wP: `<svg viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#fff" stroke="#000" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+  bK: `<svg viewBox="0 0 45 45"><g fill="#000" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#000" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#000"/><path d="M20 8h5" stroke-linejoin="miter"/><path d="M32 29.5s8.5-4 6.03-9.65C34.15 14 25 18 22.5 24.5l.01 2.1-.01-2.1C20 18 9.906 14 6.997 19.85c-2.497 5.65 4.853 9 4.853 9" stroke="#fff"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0" stroke="#fff"/></g></svg>`,
+  bQ: `<svg viewBox="0 0 45 45"><g fill="#000" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/><path d="M11 38.5a35 35 1 0 0 23 0" fill="none" stroke-linecap="butt"/><path d="M11 29a35 35 1 0 1 23 0M12.5 31.5h20M11.5 34.5a35 35 1 0 0 22 0M10.5 37.5a35 35 1 0 0 24 0" fill="none" stroke="#fff"/><circle cx="6" cy="12" r="2"/><circle cx="14" cy="9" r="2"/><circle cx="22.5" cy="8" r="2"/><circle cx="31" cy="9" r="2"/><circle cx="39" cy="12" r="2"/></g></svg>`,
+  bR: `<svg viewBox="0 0 45 45"><g fill="#000" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12.5 32l1.5-2.5h17l1.5 2.5h-20zM12 36v-4h21v4H12z" stroke-linecap="butt"/><path d="M14 29.5v-13h17v13H14z"/><path d="M14 16.5L11 14h23l-3 2.5H14zM11 14V9h4v2h5V9h5v2h5V9h4v5H11z"/><path d="M12 35.5h21M13 31.5h19M14 29.5h17M14 16.5h17M11 14h23" fill="none" stroke="#fff" stroke-width="1" stroke-linejoin="miter"/></g></svg>`,
+  bB: `<svg viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g fill="#000" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#fff" stroke-linejoin="miter"/></g></svg>`,
+  bN: `<svg viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#000"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#000"/><path d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0zM14.933 15.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5z" fill="#fff" stroke="#fff"/><path d="M24.55 10.4l-.45 1.45.5.15c3.15 1 5.65 2.49 7.9 6.75S35.75 29.06 35.25 39l-.05.5h2.25l.05-.5c.5-10.06-.88-16.85-3.25-21.34-2.37-4.49-5.79-6.64-9.19-7.16l-.51-.1z" fill="#fff" stroke="none"/></g></svg>`,
+  bP: `<svg viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#000" stroke="#000" stroke-width="1.6" stroke-linecap="round"/></svg>`
+};
+
+/* ============================================================
+   STATE & CONSTANTS
+   ============================================================ */
+const FILES = ['a','b','c','d','e','f','g','h'];
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+let state = {
+  courseTitle: "London System in 54 Lessons",
+  flipped: false,
+  mode: "pieces", // pieces | highlight | arrow
+  selectedPiece: "wP", // or "eraser" or "move"
+  highlightColor: "#9bc700",
+  arrowColor: "#4a6fa5",
+  arrowStyle: "arrow-circle", // arrow-circle | arrow | circle
+  selectedStageIndex: 0,
+  stages: [
+    {
+      title: "1. 🎉Welcome!",
+      instruction: '"Section 4": Contains some example games in the London System.\n\n"Section 5": Contains common mistakes of Black and how you can punish them.',
+      fen: START_FEN,
+      highlights: [{ square: "a2", color: "#9bc700" }],
+      arrows: []
+    },
+    {
+      title: "2. Section 1: London System against d5 setups",
+      instruction: "First, we start with d4.",
+      fen: "rnbqkbnr/ppp1pppp/8/3p4/3P4/5N2/PPP1PPPP/RNBQKB1R w KQkq - 0 2",
+      highlights: [],
+      arrows: [{ from: "d2", to: "d4", color: "#4a6fa5", style: "arrow-circle" }]
+    }
+  ]
+};
+
+/* ============================================================
+   FEN PARSING & BOARD HELPERS
+   ============================================================ */
+function parseFen(fen) {
+  const parts = (fen || START_FEN).trim().split(/\s+/);
+  const placement = parts[0] || "8/8/8/8/8/8/8/8";
+  const turn = parts[1] || "w";
+  const castling = parts[2] || "KQkq";
+  const ep = parts[3] || "-";
+  const half = parts[4] || "0";
+  const full = parts[5] || "1";
+
+  const board = Array.from({ length: 8 }, () => Array(8).fill(""));
+  const ranks = placement.split("/");
+  for (let r = 0; r < 8; r++) {
+    let f = 0;
+    for (const ch of (ranks[r] || "8")) {
+      if (/\d/.test(ch)) {
+        f += parseInt(ch, 10);
+      } else {
+        if (f < 8) {
+          const color = ch === ch.toUpperCase() ? "w" : "b";
+          board[r][f] = color + ch.toUpperCase();
+          f++;
+        }
+      }
+    }
+  }
+  return { board, turn, castling, ep, half, full };
+}
+
+function boardToFen(board, meta) {
+  const rows = [];
+  for (let r = 0; r < 8; r++) {
+    let empty = 0;
+    let rowStr = "";
+    for (let f = 0; f < 8; f++) {
+      const p = board[r][f];
+      if (!p) {
+        empty++;
+      } else {
+        if (empty > 0) { rowStr += empty; empty = 0; }
+        const pieceChar = p[1];
+        rowStr += p[0] === "w" ? pieceChar.toUpperCase() : pieceChar.toLowerCase();
+      }
+    }
+    if (empty > 0) rowStr += empty;
+    rows.push(rowStr);
+  }
+  const m = meta || { turn: "w", castling: "KQkq", ep: "-", half: "0", full: "1" };
+  return `${rows.join("/")} ${m.turn} ${m.castling} ${m.ep} ${m.half} ${m.full}`;
+}
+
+function squareToRC(sq) {
+  const f = FILES.indexOf(sq[0]);
+  const r = 8 - parseInt(sq[1], 10);
+  return { r, f };
+}
+function rcToSquare(r, f) {
+  return FILES[f] + (8 - r);
+}
+function squareCenter(sq) {
+  const { r, f } = squareToRC(sq);
+  const row = state.flipped ? 7 - r : r;
+  const col = state.flipped ? 7 - f : f;
+  return { x: col * 100 + 50, y: row * 100 + 50 };
+}
+
+/* ============================================================
+   BOARD RENDERING
+   ============================================================ */
+const boardGrid = document.getElementById("boardGrid");
+const svgOverlay = document.getElementById("svgOverlay");
+
+function renderBoardInto(gridEl, svgEl, stage, interactive) {
+  const { board } = parseFen(stage.fen);
+  gridEl.innerHTML = "";
+
+  for (let displayRow = 0; displayRow < 8; displayRow++) {
+    for (let displayCol = 0; displayCol < 8; displayCol++) {
+      const r = state.flipped ? 7 - displayRow : displayRow;
+      const f = state.flipped ? 7 - displayCol : displayCol;
+      const sq = rcToSquare(r, f);
+
+      const div = document.createElement("div");
+      div.className = "square " + ((r + f) % 2 === 0 ? "light" : "dark");
+      div.dataset.square = sq;
+
+      // Coordinates
+      if (displayCol === 0) {
+        const rk = document.createElement("span");
+        rk.className = "coord-rank";
+        rk.textContent = 8 - r;
+        div.appendChild(rk);
+      }
+      if (displayRow === 7) {
+        const fl = document.createElement("span");
+        fl.className = "coord-file";
+        fl.textContent = FILES[f];
+        div.appendChild(fl);
+      }
+
+      // Highlight overlay
+      const hl = (stage.highlights || []).find(h => h.square === sq);
+      if (hl) {
+        const ov = document.createElement("div");
+        ov.className = "hl-overlay";
+        ov.style.background = hl.color || "#9bc700";
+        ov.style.opacity = "0.72";
+        div.appendChild(ov);
+      }
+
+      // Piece
+      const piece = board[r][f];
+      if (piece && PIECE_SVGS[piece]) {
+        const pWrap = document.createElement("div");
+        pWrap.className = "piece-layer";
+        pWrap.innerHTML = PIECE_SVGS[piece];
+        div.appendChild(pWrap);
+      }
+
+      if (interactive) {
+        attachSquareEvents(div, sq);
+      }
+      gridEl.appendChild(div);
+    }
+  }
+
+  renderOverlaySVG(svgEl, stage.arrows || []);
+}
+
+function renderOverlaySVG(svgEl, arrows) {
+  if (!svgEl) return;
+  svgEl.innerHTML = "";
+  const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
+
+  // Arrow marker
+  const marker = document.createElementNS("http://www.w3.org/2000/svg", "marker");
+  marker.setAttribute("id", "arrowhead");
+  marker.setAttribute("viewBox", "0 0 10 10");
+  marker.setAttribute("refX", "7");
+  marker.setAttribute("refY", "5");
+  marker.setAttribute("markerWidth", "4.5");
+  marker.setAttribute("markerHeight", "4.5");
+  marker.setAttribute("orient", "auto-start-reverse");
+  const mPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  mPath.setAttribute("d", "M 0 0 L 10 5 L 0 10 z");
+  mPath.setAttribute("fill", "context-stroke");
+  marker.appendChild(mPath);
+  defs.appendChild(marker);
+  svgEl.appendChild(defs);
+
+  (arrows || []).forEach(arr => {
+    const color = arr.color || "#4a6fa5";
+    const style = arr.style || "arrow-circle";
+    const fromC = squareCenter(arr.from);
+    const toC = squareCenter(arr.to);
+
+    // Draw target circle if requested (like screenshot)
+    if (style === "arrow-circle" || style === "circle" || arr.from === arr.to) {
+      const circ = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circ.setAttribute("cx", toC.x);
+      circ.setAttribute("cy", toC.y);
+      circ.setAttribute("r", "44");
+      circ.setAttribute("fill", "none");
+      circ.setAttribute("stroke", color);
+      circ.setAttribute("stroke-width", "11");
+      circ.setAttribute("opacity", "0.72");
+      svgEl.appendChild(circ);
+    }
+
+    if (style !== "circle" && arr.from !== arr.to) {
+      // Shorten line slightly so arrowhead sits cleanly
+      const dx = toC.x - fromC.x;
+      const dy = toC.y - fromC.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const startX = fromC.x + (dx / len) * 32;
+      const startY = fromC.y + (dy / len) * 32;
+      const endX = toC.x - (dx / len) * 46;
+      const endY = toC.y - (dy / len) * 46;
+
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("x1", startX);
+      line.setAttribute("y1", startY);
+      line.setAttribute("x2", endX);
+      line.setAttribute("y2", endY);
+      line.setAttribute("stroke", color);
+      line.setAttribute("stroke-width", "18");
+      line.setAttribute("stroke-linecap", "round");
+      line.setAttribute("opacity", "0.72");
+      svgEl.appendChild(line);
+
+      // Arrowhead triangle
+      const angle = Math.atan2(dy, dx);
+      const headLen = 42;
+      const headWid = 24;
+      const tipX = toC.x - (dx / len) * 32;
+      const tipY = toC.y - (dy / len) * 32;
+      const baseX = tipX - Math.cos(angle) * headLen;
+      const baseY = tipY - Math.sin(angle) * headLen;
+      const leftX = baseX - Math.sin(angle) * headWid;
+      const leftY = baseY + Math.cos(angle) * headWid;
+      const rightX = baseX + Math.sin(angle) * headWid;
+      const rightY = baseY - Math.cos(angle) * headWid;
+
+      const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+      poly.setAttribute("points", `${tipX},${tipY} ${leftX},${leftY} ${rightX},${rightY}`);
+      poly.setAttribute("fill", color);
+      poly.setAttribute("opacity", "0.78");
+      svgEl.appendChild(poly);
+    }
+  });
+}
+
+/* ============================================================
+   INTERACTIVE EVENTS ON BOARD (Click & Drag)
+   ============================================================ */
+let dragStartSquare = null;
+let dragPieceInfo = null;
+
+function attachSquareEvents(sqDiv, sq) {
+  sqDiv.addEventListener("contextmenu", e => {
+    e.preventDefault();
+    const stage = getCurrentStage();
+    if (state.mode === "pieces") {
+      // Right click deletes piece
+      const { board, ...rest } = parseFen(stage.fen);
+      const { r, f } = squareToRC(sq);
+      board[r][f] = "";
+      stage.fen = boardToFen(board, rest);
+      refreshAll();
+    } else {
+      // Remove arrows/circles touching this square
+      stage.arrows = (stage.arrows || []).filter(a => a.from !== sq && a.to !== sq);
+      refreshAll();
+    }
+  });
+
+  sqDiv.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    const stage = getCurrentStage();
+    const { board, ...meta } = parseFen(stage.fen);
+    const { r, f } = squareToRC(sq);
+
+    if (state.mode === "pieces") {
+      if (state.selectedPiece === "eraser") {
+        board[r][f] = "";
+        stage.fen = boardToFen(board, meta);
+        refreshAll();
+        return;
+      }
+      if (state.selectedPiece === "move") {
+        if (board[r][f]) {
+          dragStartSquare = sq;
+          dragPieceInfo = board[r][f];
+        }
+        return;
+      }
+      // Stamp selected piece
+      if (state.selectedPiece) {
+        board[r][f] = state.selectedPiece;
+        stage.fen = boardToFen(board, meta);
+        refreshAll();
+      }
+    } else if (state.mode === "highlight") {
+      toggleHighlight(sq, state.highlightColor);
+    } else if (state.mode === "arrow") {
+      dragStartSquare = sq;
+    }
+  });
+
+  sqDiv.addEventListener("pointerup", e => {
+    if (e.button !== 0) return;
+    if (!dragStartSquare) return;
+    const startSq = dragStartSquare;
+    const endSq = sq;
+    dragStartSquare = null;
+
+    const stage = getCurrentStage();
+    const { board, ...meta } = parseFen(stage.fen);
+
+    if (state.mode === "pieces" && state.selectedPiece === "move" && dragPieceInfo) {
+      const fromRC = squareToRC(startSq);
+      const toRC = squareToRC(endSq);
+      board[toRC.r][toRC.f] = dragPieceInfo;
+      board[fromRC.r][fromRC.f] = "";
+      dragPieceInfo = null;
+      stage.fen = boardToFen(board, meta);
+      refreshAll();
+    } else if (state.mode === "arrow") {
+      addArrowOrCircle(startSq, endSq);
+    }
+  });
+}
+
+function toggleHighlight(sq, color) {
+  const stage = getCurrentStage();
+  stage.highlights = stage.highlights || [];
+  const idx = stage.highlights.findIndex(h => h.square === sq);
+  if (idx >= 0) {
+    if (stage.highlights[idx].color === color) {
+      stage.highlights.splice(idx, 1);
+    } else {
+      stage.highlights[idx].color = color;
+    }
+  } else {
+    stage.highlights.push({ square: sq, color });
+  }
+  refreshAll();
+}
+
+function addArrowOrCircle(fromSq, toSq) {
+  const stage = getCurrentStage();
+  stage.arrows = stage.arrows || [];
+
+  if (fromSq === toSq) {
+    // Toggle circle on this square
+    const idx = stage.arrows.findIndex(a => a.from === fromSq && a.to === toSq);
+    if (idx >= 0) {
+      stage.arrows.splice(idx, 1);
+    } else {
+      stage.arrows.push({
+        from: fromSq,
+        to: toSq,
+        color: state.arrowColor,
+        style: state.arrowStyle === "arrow" ? "arrow-circle" : state.arrowStyle
+      });
+    }
+    refreshAll();
+    return;
+  }
+
+  // If same from/to exists, remove
+  const existingIdx = stage.arrows.findIndex(a => a.from === fromSq && a.to === toSq);
+  if (existingIdx >= 0) {
+    stage.arrows.splice(existingIdx, 1);
+  } else {
+    stage.arrows.push({
+      from: fromSq,
+      to: toSq,
+      color: state.arrowColor,
+      style: state.arrowStyle
+    });
+  }
+  refreshAll();
+}
+
+/* ============================================================
+   PALETTE RENDERING
+   ============================================================ */
+const paletteBox = document.getElementById("paletteBox");
+
+function renderPalette() {
+  paletteBox.innerHTML = "";
+
+  if (state.mode === "pieces") {
+    const rowW = document.createElement("div");
+    rowW.className = "palette-row";
+    rowW.innerHTML = `<span class="row-label">White</span>`;
+    ["wK","wQ","wR","wB","wN","wP"].forEach(p => {
+      const btn = document.createElement("button");
+      btn.className = "piece-btn" + (state.selectedPiece === p ? " active" : "");
+      btn.title = p;
+      btn.innerHTML = PIECE_SVGS[p];
+      btn.onclick = () => { state.selectedPiece = p; renderPalette(); };
+      rowW.appendChild(btn);
+    });
+    paletteBox.appendChild(rowW);
+
+    const rowB = document.createElement("div");
+    rowB.className = "palette-row";
+    rowB.innerHTML = `<span class="row-label">Black</span>`;
+    ["bK","bQ","bR","bB","bN","bP"].forEach(p => {
+      const btn = document.createElement("button");
+      btn.className = "piece-btn" + (state.selectedPiece === p ? " active" : "");
+      btn.title = p;
+      btn.innerHTML = PIECE_SVGS[p];
+      btn.onclick = () => { state.selectedPiece = p; renderPalette(); };
+      rowB.appendChild(btn);
+    });
+    paletteBox.appendChild(rowB);
+
+    const rowTools = document.createElement("div");
+    rowTools.className = "palette-row";
+    rowTools.innerHTML = `<span class="row-label">Tools</span>`;
+
+    const eraserBtn = document.createElement("button");
+    eraserBtn.className = "tool-btn" + (state.selectedPiece === "eraser" ? " active" : "");
+    eraserBtn.textContent = "🧽";
+    eraserBtn.title = "Eraser (Click square to clear)";
+    eraserBtn.onclick = () => { state.selectedPiece = "eraser"; renderPalette(); };
+
+    const moveBtn = document.createElement("button");
+    moveBtn.className = "tool-btn" + (state.selectedPiece === "move" ? " active" : "");
+    moveBtn.textContent = "✋";
+    moveBtn.title = "Drag/Move Pieces";
+    moveBtn.onclick = () => { state.selectedPiece = "move"; renderPalette(); };
+
+    const startBtn = document.createElement("button");
+    startBtn.textContent = "♟ Standard";
+    startBtn.onclick = () => {
+      const stage = getCurrentStage();
+      stage.fen = START_FEN;
+      refreshAll();
+    };
+
+    const clearBtn = document.createElement("button");
+    clearBtn.textContent = "🗑 Clear Board";
+    clearBtn.onclick = () => {
+      const stage = getCurrentStage();
+      const { ...meta } = parseFen(stage.fen);
+      stage.fen = boardToFen(Array.from({length:8},()=>Array(8).fill("")), meta);
+      refreshAll();
+    };
+
+    rowTools.append(eraserBtn, moveBtn, startBtn, clearBtn);
+    paletteBox.appendChild(rowTools);
+  }
+
+  else if (state.mode === "highlight") {
+    const row = document.createElement("div");
+    row.className = "palette-row";
+    row.innerHTML = `<span class="row-label">Color</span>`;
+    const colors = [
+      { name: "Lichess Green", val: "#9bc700" },
+      { name: "Yellow", val: "#f6f669" },
+      { name: "Red", val: "#e06c6c" },
+      { name: "Blue", val: "#6ea8fe" }
+    ];
+    colors.forEach(c => {
+      const sw = document.createElement("div");
+      sw.className = "color-swatch" + (state.highlightColor === c.val ? " active" : "");
+      sw.style.background = c.val;
+      sw.title = c.name;
+      sw.onclick = () => { state.highlightColor = c.val; renderPalette(); };
+      row.appendChild(sw);
+    });
+    const clearHl = document.createElement("button");
+    clearHl.textContent = "Clear Highlights";
+    clearHl.style.marginLeft = "auto";
+    clearHl.onclick = () => {
+      getCurrentStage().highlights = [];
+      refreshAll();
+    };
+    row.appendChild(clearHl);
+    paletteBox.appendChild(row);
+  }
+
+  else if (state.mode === "arrow") {
+    const row1 = document.createElement("div");
+    row1.className = "palette-row";
+    row1.innerHTML = `<span class="row-label">Color</span>`;
+    const colors = [
+      { name: "Blue", val: "#4a6fa5" },
+      { name: "Red", val: "#c94a4a" },
+      { name: "Green", val: "#4b9c4b" },
+      { name: "Yellow", val: "#d4a017" }
+    ];
+    colors.forEach(c => {
+      const sw = document.createElement("div");
+      sw.className = "color-swatch" + (state.arrowColor === c.val ? " active" : "");
+      sw.style.background = c.val;
+      sw.onclick = () => { state.arrowColor = c.val; renderPalette(); };
+      row1.appendChild(sw);
+    });
+    paletteBox.appendChild(row1);
+
+    const row2 = document.createElement("div");
+    row2.className = "palette-row";
+    row2.innerHTML = `<span class="row-label">Style</span>`;
+    [
+      { label: "Arrow + Circle (Screenshot)", val: "arrow-circle" },
+      { label: "Arrow Only", val: "arrow" },
+      { label: "Circle Target Only", val: "circle" }
+    ].forEach(st => {
+      const b = document.createElement("button");
+      b.textContent = st.label;
+      b.className = state.arrowStyle === st.val ? "active" : "";
+      b.onclick = () => { state.arrowStyle = st.val; renderPalette(); };
+      row2.appendChild(b);
+    });
+    const clearBtn = document.createElement("button");
+    clearBtn.textContent = "Clear Arrows";
+    clearBtn.className = "danger";
+    clearBtn.onclick = () => {
+      getCurrentStage().arrows = [];
+      refreshAll();
+    };
+    row2.appendChild(clearBtn);
+    paletteBox.appendChild(row2);
+
+    const hint = document.createElement("div");
+    hint.style.fontSize = "0.75rem";
+    hint.style.color = "#637080";
+    hint.textContent = "Tip: Drag from square A to B to draw an arrow. Click a single square to place a target circle. Right-click removes.";
+    paletteBox.appendChild(hint);
+  }
+}
+
+/* ============================================================
+   STAGE MANAGEMENT & UI BINDINGS
+   ============================================================ */
+function getCurrentStage() {
+  return state.stages[state.selectedStageIndex];
+}
+
+function refreshAll() {
+  const stage = getCurrentStage();
+  if (!stage) return;
+
+  // Inputs
+  document.getElementById("stageTitleInput").value = stage.title || "";
+  document.getElementById("stageInstructionInput").value = stage.instruction || "";
+  document.getElementById("fenInput").value = stage.fen || START_FEN;
+  const turn = (stage.fen || START_FEN).split(/\s+/)[1] || "w";
+  document.getElementById("btnTurnToggle").textContent = turn === "w" ? "White to move" : "Black to move";
+
+  // Render main interactive board
+  renderBoardInto(boardGrid, svgOverlay, stage, true);
+
+  // Render live preview board
+  const previewBoard = document.getElementById("previewBoard");
+  const previewSvg = document.createElement("div");
+  previewBoard.innerHTML = "";
+
+  const pGrid = document.createElement("div");
+  pGrid.className = "board-grid";
+  const pSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  pSvg.setAttribute("class", "svg-overlay");
+  pSvg.setAttribute("viewBox", "0 0 800 800");
+
+  renderBoardInto(pGrid, pSvg, stage, false);
+  previewBoard.appendChild(pGrid);
+  previewBoard.appendChild(pSvg);
+
+  document.getElementById("previewTitle").textContent = stage.title || `Stage ${state.selectedStageIndex + 1}`;
+  document.getElementById("previewInstruction").textContent = stage.instruction || "";
+
+  renderStageList();
+  renderExportText();
+  saveToLocalStorage();
+}
+
+function renderStageList() {
+  const list = document.getElementById("stageList");
+  list.innerHTML = "";
+  document.getElementById("stageCountBadge").textContent = state.stages.length;
+
+  state.stages.forEach((st, idx) => {
+    const div = document.createElement("div");
+    div.className = "stage-item" + (idx === state.selectedStageIndex ? " selected" : "");
+    div.innerHTML = `
+      <div class="st-top">
+        <span>#${idx + 1}</span>
+        <span>${(st.arrows || []).length + (st.highlights || []).length} marks</span>
+      </div>
+      <div style="font-weight:600;font-size:0.84rem;margin-bottom:2px;">${escapeHtml(st.title || "Untitled")}</div>
+      <div class="st-desc">${escapeHtml(st.instruction || "")}</div>
+    `;
+    div.onclick = () => {
+      state.selectedStageIndex = idx;
+      refreshAll();
+    };
+    list.appendChild(div);
+  });
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, m => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[m]));
+}
+
+/* ============================================================
+   EXPORT FOR AI & WEBSITE
+   ============================================================ */
+function buildExportPayload() {
+  return {
+    courseTitle: state.courseTitle,
+    totalStages: state.stages.length,
+    stages: state.stages.map((st, i) => ({
+      stageNumber: i + 1,
+      title: st.title,
+      instruction: st.instruction,
+      fen: st.fen,
+      highlights: st.highlights || [],
+      arrows: st.arrows || []
+    }))
+  };
+}
+
+function renderExportText() {
+  const payload = buildExportPayload();
+  const lines = [];
+  lines.push(`COURSE: ${payload.courseTitle}`);
+  lines.push(`TOTAL STAGES: ${payload.totalStages}`);
+  lines.push(`==================================================`);
+
+  payload.stages.forEach(st => {
+    lines.push(`\nSTAGE ${st.stageNumber}: ${st.title}`);
+    lines.push(`FEN: ${st.fen}`);
+    if (st.highlights.length) {
+      lines.push(`HIGHLIGHTS: ${st.highlights.map(h => `${h.square}(${h.color})`).join(", ")}`);
+    }
+    if (st.arrows.length) {
+      lines.push(`ARROWS: ${st.arrows.map(a => `${a.from}->${a.to}${a.style ? "[" + a.style + "]" : ""}(${a.color})`).join(", ")}`);
+    }
+    lines.push(`INSTRUCTION: ${st.instruction}`);
+  });
+
+  lines.push(`\n--- RAW JSON FOR WEBSITE/AI ---`);
+  lines.push(JSON.stringify(payload, null, 2));
+  document.getElementById("exportTextarea").value = lines.join("\n");
+}
+
+/* ============================================================
+   EVENT LISTENERS
+   ============================================================ */
+document.querySelectorAll(".tool-tabs button").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".tool-tabs button").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.mode = btn.dataset.mode;
+    renderPalette();
+  };
+});
+
+document.getElementById("stageTitleInput").addEventListener("input", e => {
+  getCurrentStage().title = e.target.value;
+  document.getElementById("previewTitle").textContent = e.target.value || "Untitled";
+  renderStageList();
+  renderExportText();
+  saveToLocalStorage();
+});
+
+document.getElementById("stageInstructionInput").addEventListener("input", e => {
+  getCurrentStage().instruction = e.target.value;
+  document.getElementById("previewInstruction").textContent = e.target.value;
+  renderStageList();
+  renderExportText();
+  saveToLocalStorage();
+});
+
+document.getElementById("courseTitleInput").addEventListener("input", e => {
+  state.courseTitle = e.target.value;
+  renderExportText();
+  saveToLocalStorage();
+});
+
+document.getElementById("btnApplyFen").onclick = () => {
+  const val = document.getElementById("fenInput").value.trim();
+  if (!val) return;
+  getCurrentStage().fen = val;
+  refreshAll();
+  showToast("FEN applied");
+};
+
+document.getElementById("btnTurnToggle").onclick = () => {
+  const stage = getCurrentStage();
+  const parts = stage.fen.split(/\s+/);
+  parts[1] = parts[1] === "b" ? "w" : "b";
+  stage.fen = parts.join(" ");
+  refreshAll();
+};
+
+document.getElementById("btnFlipBoard").onclick = () => {
+  state.flipped = !state.flipped;
+  refreshAll();
+};
+
+document.getElementById("btnNewStage").onclick = () => {
+  const newStage = {
+    title: `Stage ${state.stages.length + 1}`,
+    instruction: "What would you play in this position?",
+    fen: START_FEN,
+    highlights: [],
+    arrows: []
+  };
+  state.stages.splice(state.selectedStageIndex + 1, 0, newStage);
+  state.selectedStageIndex++;
+  refreshAll();
+  showToast("New stage added");
+};
+
+document.getElementById("btnDuplicateStage").onclick = () => {
+  const cur = getCurrentStage();
+  const copy = JSON.parse(JSON.stringify(cur));
+  copy.title = (copy.title || "Stage") + " (Copy)";
+  state.stages.splice(state.selectedStageIndex + 1, 0, copy);
+  state.selectedStageIndex++;
+  refreshAll();
+  showToast("Stage duplicated");
+};
+
+document.getElementById("btnDeleteStage").onclick = () => {
+  if (state.stages.length <= 1) {
+    showToast("Need at least 1 stage");
+    return;
+  }
+  state.stages.splice(state.selectedStageIndex, 1);
+  state.selectedStageIndex = Math.max(0, state.selectedStageIndex - 1);
+  refreshAll();
+  showToast("Stage deleted");
+};
+
+document.getElementById("btnMoveUp").onclick = () => {
+  if (state.selectedStageIndex <= 0) return;
+  const i = state.selectedStageIndex;
+  [state.stages[i - 1], state.stages[i]] = [state.stages[i], state.stages[i - 1]];
+  state.selectedStageIndex--;
+  refreshAll();
+};
+
+document.getElementById("btnMoveDown").onclick = () => {
+  if (state.selectedStageIndex >= state.stages.length - 1) return;
+  const i = state.selectedStageIndex;
+  [state.stages[i + 1], state.stages[i]] = [state.stages[i], state.stages[i + 1]];
+  state.selectedStageIndex++;
+  refreshAll();
+};
+
+/* Copy / Export buttons */
+document.getElementById("btnCopyAI").onclick = async () => {
+  const text = document.getElementById("exportTextarea").value;
+  await copyText(text);
+  showToast("Copied all stages (FEN + text) for AI!");
+};
+
+document.getElementById("btnCopyExport").onclick = async () => {
+  const text = document.getElementById("exportTextarea").value;
+  await copyText(text);
+  showToast("Copied export text!");
+};
+
+document.getElementById("btnCopyJSON").onclick = async () => {
+  const json = JSON.stringify(buildExportPayload(), null, 2);
+  await copyText(json);
+  showToast("Copied JSON!");
+};
+
+document.getElementById("btnDownloadJSON").onclick = () => {
+  const payload = buildExportPayload();
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = (state.courseTitle || "chess-course").replace(/[^a-z0-9]/gi, "_").toLowerCase() + ".json";
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+document.getElementById("btnImportJSON").onclick = () => {
+  document.getElementById("fileInputJSON").click();
+};
+
+document.getElementById("fileInputJSON").onchange = e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      if (data.stages && Array.isArray(data.stages)) {
+        state.courseTitle = data.courseTitle || "Imported Course";
+        state.stages = data.stages;
+        state.selectedStageIndex = 0;
+        document.getElementById("courseTitleInput").value = state.courseTitle;
+        refreshAll();
+        showToast("Course loaded!");
+      }
+    } catch (err) {
+      alert("Invalid JSON file.");
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = "";
+};
+
+async function copyText(str) {
+  try {
+    await navigator.clipboard.writeText(str);
+  } catch {
+    const ta = document.getElementById("exportTextarea");
+    ta.select();
+    document.execCommand("copy");
+  }
+}
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
+/* LocalStorage persistence */
+function saveToLocalStorage() {
+  try {
+    localStorage.setItem("chess_course_maker_v1", JSON.stringify({
+      courseTitle: state.courseTitle,
+      stages: state.stages
+    }));
+  } catch {}
+}
+
+function loadFromLocalStorage() {
+  try {
+    const raw = localStorage.getItem("chess_course_maker_v1");
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    if (data && Array.isArray(data.stages) && data.stages.length) {
+      state.courseTitle = data.courseTitle || state.courseTitle;
+      state.stages = data.stages;
+      state.selectedStageIndex = 0;
+    }
+  } catch {}
+}
+
+/* Init */
+loadFromLocalStorage();
+document.getElementById("courseTitleInput").value = state.courseTitle;
+renderPalette();
+refreshAll();
+</script>
+</body>
+</html>
