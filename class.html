@@ -42,7 +42,11 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
 .tool.danger{color:#fda4af}
 .tool:disabled{opacity:.4;cursor:not-allowed}
 #chat-box{height:120px;overflow-y:auto;font-size:12px;background:rgba(0,0,0,.25);border-radius:12px;padding:10px}
-.chat-line{margin-bottom:6px}.chat-line b{color:#e8c547}
+.chat-line{margin-bottom:6px;display:flex;align-items:flex-start;gap:6px;justify-content:space-between}
+.chat-line .chat-body{flex:1;min-width:0}
+.chat-line b{color:#e8c547}
+.chat-del{flex-shrink:0;background:rgba(239,68,68,.2);border:1px solid rgba(239,68,68,.4);color:#fca5a5;border-radius:8px;padding:2px 8px;font-size:11px;font-weight:800;cursor:pointer;line-height:1.4}
+.chat-del:active{background:rgba(239,68,68,.4)}
 .pass-input{letter-spacing:.3em;text-align:center;font-size:1.3rem;font-weight:800}
 .presence-on{color:#34d399}.presence-off{color:#f87171}
 .nav-btn{min-width:42px;padding:8px 10px;font-size:14px}
@@ -126,6 +130,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
     </div>
     <div class="flex items-center gap-2 text-xs">
       <span id="presence" class="presence-off font-bold">● …</span>
+      <button class="btn-ghost px-3 py-2" onclick="softReload()" title="Reload page, stay logged in">↻ Reload</button>
       <button class="btn-ghost px-3 py-2" onclick="exitClass()">Exit</button>
     </div>
   </div>
@@ -218,12 +223,16 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
       </div>
 
       <div class="panel p-3">
-        <div class="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-2">Class chat</div>
+        <div class="flex justify-between items-center mb-2">
+          <span class="text-[10px] font-black uppercase tracking-widest text-slate-500">Class chat</span>
+          <button id="btn-clear-chat" class="tool hidden" style="padding:6px 10px;min-height:0;font-size:9px" onclick="clearAllChat()">Clear all</button>
+        </div>
         <div id="chat-box"></div>
         <div class="flex gap-2 mt-2">
           <input id="chat-input" type="text" placeholder="Message…" class="flex-1 bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none" onkeydown="if(event.key==='Enter')sendChat()">
           <button class="btn-gold w-auto px-4" onclick="sendChat()">Send</button>
         </div>
+        <p id="chat-coach-tip" class="hidden text-[10px] text-slate-500 mt-1">Coach: tap ✕ on a message to delete it.</p>
       </div>
       <a href="assessments.html" class="block text-center text-amber-400 text-xs font-bold">Homework: Weekly Quest →</a>
     </div>
@@ -267,17 +276,34 @@ function showPass(){
 }
 function hidePass(){ document.getElementById('pass-screen').classList.add('hidden'); }
 
-function verifyAccess(){
-  const pass=document.getElementById('access-key').value;
-  if(pass===COACH_KEY){ isCoach=true; myName='Coach'; }
-  else if(pass===STUDENT_KEY){ isCoach=false; }
-  else { alert('Invalid key'); return; }
+function saveClassSession(){
+  try{
+    sessionStorage.setItem('mm_class_session', JSON.stringify({
+      name: myName,
+      isCoach: !!isCoach,
+      ts: Date.now()
+    }));
+  }catch(e){}
+}
 
+function clearClassSession(){
+  try{ sessionStorage.removeItem('mm_class_session'); }catch(e){}
+}
+
+function softReload(){
+  // Keep session so page reload re-enters class without password; board restores from Firebase
+  saveClassSession();
+  setStatus('Reloading… position will restore from live class');
+  location.reload();
+}
+
+function enterClassroom(){
   try{
     const p=JSON.parse(localStorage.getItem('mm_progress')||'{}');
     if(!isCoach){ p.name=myName; localStorage.setItem('mm_progress',JSON.stringify(p)); localStorage.setItem('mm_online_name',myName); }
   }catch(e){}
 
+  saveClassSession();
   hidePass();
   document.getElementById('lobby').classList.add('hidden');
   document.getElementById('classroom').classList.remove('hidden');
@@ -285,8 +311,13 @@ function verifyAccess(){
   document.getElementById('nav-role').textContent=isCoach?'COACH':'STUDENT';
   document.getElementById('nav-role').className='text-[10px] font-black uppercase tracking-widest '+(isCoach?'text-amber-400':'text-emerald-400');
 
-  if(isCoach) monitorPresence();
-  else {
+  if(isCoach){
+    monitorPresence();
+    var clearBtn=document.getElementById('btn-clear-chat');
+    var tip=document.getElementById('chat-coach-tip');
+    if(clearBtn) clearBtn.classList.remove('hidden');
+    if(tip) tip.classList.remove('hidden');
+  } else {
     setPresence('online');
     window.addEventListener('beforeunload', function(){
       try{ PRESENCE.set({status:'offline', timestamp:firebase.firestore.FieldValue.serverTimestamp()}); }catch(e){}
@@ -314,13 +345,37 @@ function verifyAccess(){
     if(!isCoach){
       setStatus('Next: tap Join coach audio so you can hear the coach');
     } else {
-      setStatus('Coach mode — open Join coach audio so pupils can hear you');
+      setStatus('Coach mode — board restores from live class after Reload');
     }
   }, 600);
   window.addEventListener('resize', function(){
     try{ board.resize(); }catch(e){}
     resizeCanvas(); redrawMarks();
   });
+}
+
+function verifyAccess(){
+  const pass=document.getElementById('access-key').value;
+  if(pass===COACH_KEY){ isCoach=true; myName='Coach'; }
+  else if(pass===STUDENT_KEY){ isCoach=false; }
+  else { alert('Invalid key'); return; }
+  enterClassroom();
+}
+
+/** If we soft-reloaded, skip lobby and rejoin with same role */
+function tryRestoreSession(){
+  try{
+    var raw=sessionStorage.getItem('mm_class_session');
+    if(!raw) return false;
+    var s=JSON.parse(raw);
+    if(!s || !s.name) return false;
+    // expire after 8 hours
+    if(s.ts && (Date.now()-s.ts) > 8*60*60*1000){ clearClassSession(); return false; }
+    myName=s.name;
+    isCoach=!!s.isCoach;
+    enterClassroom();
+    return true;
+  }catch(e){ return false; }
 }
 
 function setPresence(status){
@@ -970,15 +1025,20 @@ function navPly(target){
 }
 
 function listenChat(){
-  MSGS.orderBy('timestamp','desc').limit(40).onSnapshot(function(snap){
+  MSGS.orderBy('timestamp','desc').limit(50).onSnapshot(function(snap){
     var box=document.getElementById('chat-box'), rows=[];
     snap.forEach(function(doc){
       var m=doc.data();
-      rows.push('<div class="chat-line"><b>'+(m.sender||'?')+':</b> '+escapeHtml(m.text||'')+'</div>');
+      var id=doc.id;
+      var del='';
+      if(isCoach){
+        del='<button type="button" class="chat-del" onclick="deleteChatMsg(\''+id+'\')" title="Delete">✕</button>';
+      }
+      rows.push('<div class="chat-line"><div class="chat-body"><b>'+escapeHtml(m.sender||'?')+':</b> '+escapeHtml(m.text||'')+'</div>'+del+'</div>');
     });
     box.innerHTML=rows.reverse().join('');
     box.scrollTop=9999;
-  });
+  }, function(){ setStatus('Chat connection issue'); });
 }
 function escapeHtml(s){ return String(s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 function sendChat(){
@@ -986,6 +1046,23 @@ function sendChat(){
   if(!t) return;
   MSGS.add({sender:myName, text:t, timestamp:firebase.firestore.FieldValue.serverTimestamp()}).catch(function(){ alert('Chat needs internet'); });
   document.getElementById('chat-input').value='';
+}
+function deleteChatMsg(id){
+  if(!isCoach || !id) return;
+  MSGS.doc(id).delete().catch(function(){ alert('Could not delete message'); });
+}
+function clearAllChat(){
+  if(!isCoach) return;
+  if(!confirm('Delete all class chat messages?')) return;
+  MSGS.limit(100).get().then(function(snap){
+    var batch=db.batch();
+    var n=0;
+    snap.forEach(function(doc){ batch.delete(doc.ref); n++; });
+    if(n===0) return;
+    return batch.commit();
+  }).then(function(){
+    setStatus('Chat cleared');
+  }).catch(function(){ alert('Could not clear chat'); });
 }
 
 var jitsiApi = null;
@@ -1086,6 +1163,7 @@ function startPresenceHeartbeat(){
 
 function exitClass(){
   if(!isCoach) setPresence('offline');
+  clearClassSession();
   location.href='akingapp.html';
 }
 
@@ -1094,6 +1172,9 @@ try{
   var n=p.name||localStorage.getItem('mm_online_name')||'';
   if(n) document.getElementById('user-name').value=n;
 }catch(e){}
+
+// Soft-reload: re-enter class without password; board comes back from Firebase
+tryRestoreSession();
 </script>
 <p style="text-align:center;font-size:10px;color:#64748b;padding:12px">Classroom by <strong style="color:#94a3b8">DotDev</strong></p>
 </body>
