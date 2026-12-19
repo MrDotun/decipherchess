@@ -1,10 +1,9 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Chess Course Maker — Visual Stage Builder</title>
+<title>Chess Course Maker — Generic Visual Builder</title>
 <style>
   :root {
     --bg: #f4f6f9;
@@ -16,8 +15,6 @@
     --accent-hover: #2d5887;
     --light-sq: #f0d9b5;
     --dark-sq: #b58863;
-    --green-hl: #9bc700;
-    --yellow-hl: #f6f669;
     --radius: 10px;
   }
   * { box-sizing: border-box; }
@@ -32,7 +29,6 @@
     overflow: hidden;
   }
 
-  /* Top Bar */
   header {
     background: var(--panel);
     border-bottom: 1px solid var(--border);
@@ -108,7 +104,6 @@
     color: #173a63;
   }
 
-  /* Main Workspace */
   .workspace {
     flex: 1;
     display: grid;
@@ -142,10 +137,7 @@
     align-items: center;
   }
 
-  /* Sidebar Stage List */
-  .sidebar {
-    overflow: hidden;
-  }
+  .sidebar { overflow: hidden; }
   .stage-list {
     flex: 1;
     overflow-y: auto;
@@ -190,7 +182,6 @@
     flex-wrap: wrap;
   }
 
-  /* Center Editor */
   .editor-area {
     display: flex;
     flex-direction: column;
@@ -216,7 +207,7 @@
   }
   .editor-top-fields textarea {
     resize: vertical;
-    min-height: 58px;
+    min-height: 54px;
   }
   label.small-label {
     font-size: 0.76rem;
@@ -226,7 +217,6 @@
     margin-bottom: 3px;
   }
 
-  /* Toolbars */
   .tool-tabs {
     display: flex;
     gap: 6px;
@@ -289,7 +279,7 @@
     border-color: var(--accent);
     box-shadow: 0 0 0 2px rgba(59,110,165,0.25);
   }
-  .piece-btn svg, .piece-btn img {
+  .piece-btn svg {
     width: 100%;
     height: 100%;
     pointer-events: none;
@@ -306,7 +296,6 @@
     box-shadow: 0 0 0 2px var(--accent);
   }
 
-  /* Chessboard */
   .board-wrap {
     width: 100%;
     max-width: 520px;
@@ -379,7 +368,6 @@
     z-index: 3;
   }
 
-  /* FEN Bar */
   .fen-bar {
     width: 100%;
     max-width: 560px;
@@ -398,7 +386,6 @@
     border-radius: 6px;
   }
 
-  /* Right Panel: Preview & Export */
   .right-panel {
     display: flex;
     flex-direction: column;
@@ -430,6 +417,7 @@
     border-radius: 8px;
     overflow: hidden;
     box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+    position: relative;
   }
   .preview-instruction {
     font-size: 0.93rem;
@@ -439,9 +427,18 @@
     min-height: 42px;
     padding: 4px 2px;
   }
+  .author-note {
+    font-size: 0.78rem;
+    color: #637080;
+    background: #f3f7fb;
+    border: 1px dashed #cfdbe8;
+    border-radius: 6px;
+    padding: 6px 8px;
+    white-space: pre-wrap;
+  }
   .export-box {
     width: 100%;
-    height: 170px;
+    height: 180px;
     font-family: monospace;
     font-size: 0.76rem;
     padding: 8px;
@@ -480,7 +477,7 @@
     <span class="logo">♞</span>
     Chess Course Maker
   </div>
-  <input id="courseTitleInput" class="course-title" value="London System in 54 Lessons" placeholder="Course Title..." />
+  <input id="courseTitleInput" class="course-title" value="Untitled Chess Course" placeholder="Course Title..." />
   <div class="top-actions">
     <button id="btnNewStage" class="primary">+ Add Stage</button>
     <button id="btnDuplicateStage">Duplicate</button>
@@ -493,7 +490,6 @@
 
 <div class="workspace">
 
-  <!-- LEFT: Stage list -->
   <aside class="card sidebar">
     <h3>
       <span>Lessons / Stages</span>
@@ -507,36 +503,39 @@
     </div>
   </aside>
 
-  <!-- CENTER: Stage Editor & Board -->
   <main class="editor-area">
     <div class="editor-top-fields">
       <div>
-        <label class="small-label">Chapter / Stage Title (shows at top like screenshot)</label>
-        <input id="stageTitleInput" placeholder="2. Section 1: London System against d5 setups" />
+        <label class="small-label">Stage Title (shown at top)</label>
+        <input id="stageTitleInput" placeholder="e.g. Stage 1: The Knight's Jump" />
       </div>
       <div>
-        <label class="small-label">Instruction / Question for Kids (shows below board)</label>
+        <label class="small-label">Instruction / Question for Kids (shown below board)</label>
         <textarea id="stageInstructionInput" placeholder="What would you play in this position?"></textarea>
+      </div>
+      <div>
+        <label class="small-label">Correct Answer / Solution (UCI move or text)</label>
+        <input id="stageSolutionInput" placeholder="e.g. d2d4, g1f3, or text answer" />
+      </div>
+      <div>
+        <label class="small-label">Explanation / Feedback after answer</label>
+        <textarea id="stageExplanationInput" placeholder="Great! This move controls the center..."></textarea>
       </div>
     </div>
 
-    <!-- Mode Tabs -->
     <div class="tool-tabs">
       <button data-mode="pieces" class="active">🧩 Place Pieces</button>
       <button data-mode="highlight">🟩 Highlights</button>
       <button data-mode="arrow">➡️ Arrows / Circles</button>
     </div>
 
-    <!-- Contextual Palette -->
     <div id="paletteBox" class="palette"></div>
 
-    <!-- Interactive Board -->
     <div class="board-wrap" id="boardWrap">
       <div class="board-grid" id="boardGrid"></div>
       <svg class="svg-overlay" id="svgOverlay" viewBox="0 0 800 800"></svg>
     </div>
 
-    <!-- FEN Controls -->
     <div class="fen-bar">
       <input id="fenInput" type="text" placeholder="FEN..." />
       <button id="btnApplyFen">Apply FEN</button>
@@ -545,14 +544,14 @@
     </div>
   </main>
 
-  <!-- RIGHT: Live Preview & Export -->
   <aside class="right-panel">
     <div class="preview-card">
       <div class="preview-header">
-        <span id="previewTitle">1. 🎉 Welcome!</span>
+        <span id="previewTitle">Stage 1</span>
       </div>
       <div class="preview-board-wrap" id="previewBoard"></div>
       <div id="previewInstruction" class="preview-instruction"></div>
+      <div id="previewAuthorNote" class="author-note"></div>
     </div>
 
     <div class="card">
@@ -572,7 +571,7 @@
 
 <script>
 /* ============================================================
-   SVG CHESS PIECES (Clean Lichess-style vector symbols)
+   SVG CHESS PIECES
    ============================================================ */
 const PIECE_SVGS = {
   wK: `<svg viewBox="0 0 45 45"><g fill="#fff" stroke="#000" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z"/><path d="M11.5 30c5.5-3 15.5-3 21 0M11.5 33.5c5.5-3 15.5-3 21 0M11.5 37c5.5-3 15.5-3 21 0"/></g></svg>`,
@@ -596,28 +595,23 @@ const FILES = ['a','b','c','d','e','f','g','h'];
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
 let state = {
-  courseTitle: "London System in 54 Lessons",
+  courseTitle: "Untitled Chess Course",
   flipped: false,
-  mode: "pieces", // pieces | highlight | arrow
-  selectedPiece: "wP", // or "eraser" or "move"
+  mode: "pieces",
+  selectedPiece: "wP",
   highlightColor: "#9bc700",
   arrowColor: "#4a6fa5",
-  arrowStyle: "arrow-circle", // arrow-circle | arrow | circle
+  arrowStyle: "arrow-circle",
   selectedStageIndex: 0,
   stages: [
     {
-      title: "1. 🎉Welcome!",
-      instruction: '"Section 4": Contains some example games in the London System.\n\n"Section 5": Contains common mistakes of Black and how you can punish them.',
+      title: "Stage 1",
+      instruction: "",
+      solution: "",
+      explanation: "",
       fen: START_FEN,
-      highlights: [{ square: "a2", color: "#9bc700" }],
-      arrows: []
-    },
-    {
-      title: "2. Section 1: London System against d5 setups",
-      instruction: "First, we start with d4.",
-      fen: "rnbqkbnr/ppp1pppp/8/3p4/3P4/5N2/PPP1PPPP/RNBQKB1R w KQkq - 0 2",
       highlights: [],
-      arrows: [{ from: "d2", to: "d4", color: "#4a6fa5", style: "arrow-circle" }]
+      arrows: []
     }
   ]
 };
@@ -710,7 +704,6 @@ function renderBoardInto(gridEl, svgEl, stage, interactive) {
       div.className = "square " + ((r + f) % 2 === 0 ? "light" : "dark");
       div.dataset.square = sq;
 
-      // Coordinates
       if (displayCol === 0) {
         const rk = document.createElement("span");
         rk.className = "coord-rank";
@@ -724,7 +717,6 @@ function renderBoardInto(gridEl, svgEl, stage, interactive) {
         div.appendChild(fl);
       }
 
-      // Highlight overlay
       const hl = (stage.highlights || []).find(h => h.square === sq);
       if (hl) {
         const ov = document.createElement("div");
@@ -734,7 +726,6 @@ function renderBoardInto(gridEl, svgEl, stage, interactive) {
         div.appendChild(ov);
       }
 
-      // Piece
       const piece = board[r][f];
       if (piece && PIECE_SVGS[piece]) {
         const pWrap = document.createElement("div");
@@ -756,23 +747,6 @@ function renderBoardInto(gridEl, svgEl, stage, interactive) {
 function renderOverlaySVG(svgEl, arrows) {
   if (!svgEl) return;
   svgEl.innerHTML = "";
-  const defs = document.createElementNS("http://www.w3.org/2000/svg", "defs");
-
-  // Arrow marker
-  const marker = document.createElementNS("http://www.w3.org/2000/svg", "marker");
-  marker.setAttribute("id", "arrowhead");
-  marker.setAttribute("viewBox", "0 0 10 10");
-  marker.setAttribute("refX", "7");
-  marker.setAttribute("refY", "5");
-  marker.setAttribute("markerWidth", "4.5");
-  marker.setAttribute("markerHeight", "4.5");
-  marker.setAttribute("orient", "auto-start-reverse");
-  const mPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  mPath.setAttribute("d", "M 0 0 L 10 5 L 0 10 z");
-  mPath.setAttribute("fill", "context-stroke");
-  marker.appendChild(mPath);
-  defs.appendChild(marker);
-  svgEl.appendChild(defs);
 
   (arrows || []).forEach(arr => {
     const color = arr.color || "#4a6fa5";
@@ -780,7 +754,6 @@ function renderOverlaySVG(svgEl, arrows) {
     const fromC = squareCenter(arr.from);
     const toC = squareCenter(arr.to);
 
-    // Draw target circle if requested (like screenshot)
     if (style === "arrow-circle" || style === "circle" || arr.from === arr.to) {
       const circ = document.createElementNS("http://www.w3.org/2000/svg", "circle");
       circ.setAttribute("cx", toC.x);
@@ -794,7 +767,6 @@ function renderOverlaySVG(svgEl, arrows) {
     }
 
     if (style !== "circle" && arr.from !== arr.to) {
-      // Shorten line slightly so arrowhead sits cleanly
       const dx = toC.x - fromC.x;
       const dy = toC.y - fromC.y;
       const len = Math.hypot(dx, dy) || 1;
@@ -814,7 +786,6 @@ function renderOverlaySVG(svgEl, arrows) {
       line.setAttribute("opacity", "0.72");
       svgEl.appendChild(line);
 
-      // Arrowhead triangle
       const angle = Math.atan2(dy, dx);
       const headLen = 42;
       const headWid = 24;
@@ -837,7 +808,7 @@ function renderOverlaySVG(svgEl, arrows) {
 }
 
 /* ============================================================
-   INTERACTIVE EVENTS ON BOARD (Click & Drag)
+   INTERACTIVE EVENTS
    ============================================================ */
 let dragStartSquare = null;
 let dragPieceInfo = null;
@@ -847,14 +818,12 @@ function attachSquareEvents(sqDiv, sq) {
     e.preventDefault();
     const stage = getCurrentStage();
     if (state.mode === "pieces") {
-      // Right click deletes piece
-      const { board, ...rest } = parseFen(stage.fen);
+      const parsed = parseFen(stage.fen);
       const { r, f } = squareToRC(sq);
-      board[r][f] = "";
-      stage.fen = boardToFen(board, rest);
+      parsed.board[r][f] = "";
+      stage.fen = boardToFen(parsed.board, parsed);
       refreshAll();
     } else {
-      // Remove arrows/circles touching this square
       stage.arrows = (stage.arrows || []).filter(a => a.from !== sq && a.to !== sq);
       refreshAll();
     }
@@ -863,27 +832,26 @@ function attachSquareEvents(sqDiv, sq) {
   sqDiv.addEventListener("pointerdown", e => {
     if (e.button !== 0) return;
     const stage = getCurrentStage();
-    const { board, ...meta } = parseFen(stage.fen);
+    const parsed = parseFen(stage.fen);
     const { r, f } = squareToRC(sq);
 
     if (state.mode === "pieces") {
       if (state.selectedPiece === "eraser") {
-        board[r][f] = "";
-        stage.fen = boardToFen(board, meta);
+        parsed.board[r][f] = "";
+        stage.fen = boardToFen(parsed.board, parsed);
         refreshAll();
         return;
       }
       if (state.selectedPiece === "move") {
-        if (board[r][f]) {
+        if (parsed.board[r][f]) {
           dragStartSquare = sq;
-          dragPieceInfo = board[r][f];
+          dragPieceInfo = parsed.board[r][f];
         }
         return;
       }
-      // Stamp selected piece
       if (state.selectedPiece) {
-        board[r][f] = state.selectedPiece;
-        stage.fen = boardToFen(board, meta);
+        parsed.board[r][f] = state.selectedPiece;
+        stage.fen = boardToFen(parsed.board, parsed);
         refreshAll();
       }
     } else if (state.mode === "highlight") {
@@ -901,15 +869,15 @@ function attachSquareEvents(sqDiv, sq) {
     dragStartSquare = null;
 
     const stage = getCurrentStage();
-    const { board, ...meta } = parseFen(stage.fen);
+    const parsed = parseFen(stage.fen);
 
     if (state.mode === "pieces" && state.selectedPiece === "move" && dragPieceInfo) {
       const fromRC = squareToRC(startSq);
       const toRC = squareToRC(endSq);
-      board[toRC.r][toRC.f] = dragPieceInfo;
-      board[fromRC.r][fromRC.f] = "";
+      parsed.board[toRC.r][toRC.f] = dragPieceInfo;
+      parsed.board[fromRC.r][fromRC.f] = "";
       dragPieceInfo = null;
-      stage.fen = boardToFen(board, meta);
+      stage.fen = boardToFen(parsed.board, parsed);
       refreshAll();
     } else if (state.mode === "arrow") {
       addArrowOrCircle(startSq, endSq);
@@ -938,7 +906,6 @@ function addArrowOrCircle(fromSq, toSq) {
   stage.arrows = stage.arrows || [];
 
   if (fromSq === toSq) {
-    // Toggle circle on this square
     const idx = stage.arrows.findIndex(a => a.from === fromSq && a.to === toSq);
     if (idx >= 0) {
       stage.arrows.splice(idx, 1);
@@ -954,7 +921,6 @@ function addArrowOrCircle(fromSq, toSq) {
     return;
   }
 
-  // If same from/to exists, remove
   const existingIdx = stage.arrows.findIndex(a => a.from === fromSq && a.to === toSq);
   if (existingIdx >= 0) {
     stage.arrows.splice(existingIdx, 1);
@@ -1032,8 +998,8 @@ function renderPalette() {
     clearBtn.textContent = "🗑 Clear Board";
     clearBtn.onclick = () => {
       const stage = getCurrentStage();
-      const { ...meta } = parseFen(stage.fen);
-      stage.fen = boardToFen(Array.from({length:8},()=>Array(8).fill("")), meta);
+      const parsed = parseFen(stage.fen);
+      stage.fen = boardToFen(Array.from({length:8},()=>Array(8).fill("")), parsed);
       refreshAll();
     };
 
@@ -1046,7 +1012,7 @@ function renderPalette() {
     row.className = "palette-row";
     row.innerHTML = `<span class="row-label">Color</span>`;
     const colors = [
-      { name: "Lichess Green", val: "#9bc700" },
+      { name: "Green", val: "#9bc700" },
       { name: "Yellow", val: "#f6f669" },
       { name: "Red", val: "#e06c6c" },
       { name: "Blue", val: "#6ea8fe" }
@@ -1093,9 +1059,9 @@ function renderPalette() {
     row2.className = "palette-row";
     row2.innerHTML = `<span class="row-label">Style</span>`;
     [
-      { label: "Arrow + Circle (Screenshot)", val: "arrow-circle" },
+      { label: "Arrow + Circle", val: "arrow-circle" },
       { label: "Arrow Only", val: "arrow" },
-      { label: "Circle Target Only", val: "circle" }
+      { label: "Circle Only", val: "circle" }
     ].forEach(st => {
       const b = document.createElement("button");
       b.textContent = st.label;
@@ -1116,13 +1082,13 @@ function renderPalette() {
     const hint = document.createElement("div");
     hint.style.fontSize = "0.75rem";
     hint.style.color = "#637080";
-    hint.textContent = "Tip: Drag from square A to B to draw an arrow. Click a single square to place a target circle. Right-click removes.";
+    hint.textContent = "Drag from square A to B to draw an arrow. Click a single square for a target circle. Right-click removes.";
     paletteBox.appendChild(hint);
   }
 }
 
 /* ============================================================
-   STAGE MANAGEMENT & UI BINDINGS
+   STAGE MANAGEMENT
    ============================================================ */
 function getCurrentStage() {
   return state.stages[state.selectedStageIndex];
@@ -1132,19 +1098,18 @@ function refreshAll() {
   const stage = getCurrentStage();
   if (!stage) return;
 
-  // Inputs
   document.getElementById("stageTitleInput").value = stage.title || "";
   document.getElementById("stageInstructionInput").value = stage.instruction || "";
+  document.getElementById("stageSolutionInput").value = stage.solution || "";
+  document.getElementById("stageExplanationInput").value = stage.explanation || "";
   document.getElementById("fenInput").value = stage.fen || START_FEN;
+
   const turn = (stage.fen || START_FEN).split(/\s+/)[1] || "w";
   document.getElementById("btnTurnToggle").textContent = turn === "w" ? "White to move" : "Black to move";
 
-  // Render main interactive board
   renderBoardInto(boardGrid, svgOverlay, stage, true);
 
-  // Render live preview board
   const previewBoard = document.getElementById("previewBoard");
-  const previewSvg = document.createElement("div");
   previewBoard.innerHTML = "";
 
   const pGrid = document.createElement("div");
@@ -1159,6 +1124,13 @@ function refreshAll() {
 
   document.getElementById("previewTitle").textContent = stage.title || `Stage ${state.selectedStageIndex + 1}`;
   document.getElementById("previewInstruction").textContent = stage.instruction || "";
+
+  const authorNote = document.getElementById("previewAuthorNote");
+  const parts = [];
+  if (stage.solution) parts.push("✅ Solution: " + stage.solution);
+  if (stage.explanation) parts.push("💬 Explanation: " + stage.explanation);
+  authorNote.textContent = parts.join("\n");
+  authorNote.style.display = parts.length ? "block" : "none";
 
   renderStageList();
   renderExportText();
@@ -1196,7 +1168,7 @@ function escapeHtml(str) {
 }
 
 /* ============================================================
-   EXPORT FOR AI & WEBSITE
+   EXPORT
    ============================================================ */
 function buildExportPayload() {
   return {
@@ -1206,6 +1178,8 @@ function buildExportPayload() {
       stageNumber: i + 1,
       title: st.title,
       instruction: st.instruction,
+      solution: st.solution || "",
+      explanation: st.explanation || "",
       fen: st.fen,
       highlights: st.highlights || [],
       arrows: st.arrows || []
@@ -1230,15 +1204,17 @@ function renderExportText() {
       lines.push(`ARROWS: ${st.arrows.map(a => `${a.from}->${a.to}${a.style ? "[" + a.style + "]" : ""}(${a.color})`).join(", ")}`);
     }
     lines.push(`INSTRUCTION: ${st.instruction}`);
+    lines.push(`SOLUTION: ${st.solution}`);
+    lines.push(`EXPLANATION: ${st.explanation}`);
   });
 
-  lines.push(`\n--- RAW JSON FOR WEBSITE/AI ---`);
+  lines.push(`\n--- RAW JSON ---`);
   lines.push(JSON.stringify(payload, null, 2));
   document.getElementById("exportTextarea").value = lines.join("\n");
 }
 
 /* ============================================================
-   EVENT LISTENERS
+   EVENTS
    ============================================================ */
 document.querySelectorAll(".tool-tabs button").forEach(btn => {
   btn.onclick = () => {
@@ -1264,6 +1240,30 @@ document.getElementById("stageInstructionInput").addEventListener("input", e => 
   renderExportText();
   saveToLocalStorage();
 });
+
+document.getElementById("stageSolutionInput").addEventListener("input", e => {
+  getCurrentStage().solution = e.target.value;
+  refreshAuthorNote();
+  renderExportText();
+  saveToLocalStorage();
+});
+
+document.getElementById("stageExplanationInput").addEventListener("input", e => {
+  getCurrentStage().explanation = e.target.value;
+  refreshAuthorNote();
+  renderExportText();
+  saveToLocalStorage();
+});
+
+function refreshAuthorNote() {
+  const stage = getCurrentStage();
+  const authorNote = document.getElementById("previewAuthorNote");
+  const parts = [];
+  if (stage.solution) parts.push("✅ Solution: " + stage.solution);
+  if (stage.explanation) parts.push("💬 Explanation: " + stage.explanation);
+  authorNote.textContent = parts.join("\n");
+  authorNote.style.display = parts.length ? "block" : "none";
+}
 
 document.getElementById("courseTitleInput").addEventListener("input", e => {
   state.courseTitle = e.target.value;
@@ -1295,7 +1295,9 @@ document.getElementById("btnFlipBoard").onclick = () => {
 document.getElementById("btnNewStage").onclick = () => {
   const newStage = {
     title: `Stage ${state.stages.length + 1}`,
-    instruction: "What would you play in this position?",
+    instruction: "",
+    solution: "",
+    explanation: "",
     fen: START_FEN,
     highlights: [],
     arrows: []
@@ -1343,7 +1345,6 @@ document.getElementById("btnMoveDown").onclick = () => {
   refreshAll();
 };
 
-/* Copy / Export buttons */
 document.getElementById("btnCopyAI").onclick = async () => {
   const text = document.getElementById("exportTextarea").value;
   await copyText(text);
@@ -1386,7 +1387,15 @@ document.getElementById("fileInputJSON").onchange = e => {
       const data = JSON.parse(ev.target.result);
       if (data.stages && Array.isArray(data.stages)) {
         state.courseTitle = data.courseTitle || "Imported Course";
-        state.stages = data.stages;
+        state.stages = data.stages.map(s => ({
+          title: s.title || "",
+          instruction: s.instruction || "",
+          solution: s.solution || "",
+          explanation: s.explanation || "",
+          fen: s.fen || START_FEN,
+          highlights: s.highlights || [],
+          arrows: s.arrows || []
+        }));
         state.selectedStageIndex = 0;
         document.getElementById("courseTitleInput").value = state.courseTitle;
         refreshAll();
@@ -1418,10 +1427,10 @@ function showToast(msg) {
   window.__toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
 }
 
-/* LocalStorage persistence */
+/* LocalStorage persistence (v2 — no old data) */
 function saveToLocalStorage() {
   try {
-    localStorage.setItem("chess_course_maker_v1", JSON.stringify({
+    localStorage.setItem("chess_course_maker_v2", JSON.stringify({
       courseTitle: state.courseTitle,
       stages: state.stages
     }));
@@ -1430,12 +1439,20 @@ function saveToLocalStorage() {
 
 function loadFromLocalStorage() {
   try {
-    const raw = localStorage.getItem("chess_course_maker_v1");
+    const raw = localStorage.getItem("chess_course_maker_v2");
     if (!raw) return;
     const data = JSON.parse(raw);
     if (data && Array.isArray(data.stages) && data.stages.length) {
       state.courseTitle = data.courseTitle || state.courseTitle;
-      state.stages = data.stages;
+      state.stages = data.stages.map(s => ({
+        title: s.title || "",
+        instruction: s.instruction || "",
+        solution: s.solution || "",
+        explanation: s.explanation || "",
+        fen: s.fen || START_FEN,
+        highlights: s.highlights || [],
+        arrows: s.arrows || []
+      }));
       state.selectedStageIndex = 0;
     }
   } catch {}
