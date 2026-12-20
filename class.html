@@ -34,6 +34,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
 .hl-green{box-shadow:inset 0 0 0 5px rgba(34,197,94,.9)!important;background:rgba(34,197,94,.32)!important}
 .hl-red{box-shadow:inset 0 0 0 5px rgba(239,68,68,.9)!important;background:rgba(239,68,68,.32)!important}
 .hl-legal{box-shadow:inset 0 0 0 4px rgba(56,189,248,.6)!important}
+.hl-engine{box-shadow:inset 0 0 0 4px rgba(38,166,154,.9)!important;background:rgba(38,166,154,.28)!important}
 .tool{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#e2e8f0;padding:10px 10px;border-radius:12px;font-size:10px;font-weight:800;text-transform:uppercase;cursor:pointer}
 .tool.on{background:rgba(232,197,71,.22);border-color:rgba(232,197,71,.55);color:#fde68a}
 .tool.green.on{background:rgba(34,197,94,.25);border-color:#22c55e;color:#86efac}
@@ -112,7 +113,10 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
     <p class="text-[10px] font-black uppercase tracking-widest text-amber-400 mb-1">Welcome to</p>
     <h2 class="text-xl font-black text-white mb-1">Mind Masters Chess Classroom</h2>
     <div class="text-4xl mb-5">🏰</div>
-    <input id="access-key" type="password" maxlength="16" placeholder="••••" class="pass-input w-full bg-black/50 border border-amber-500/25 rounded-xl px-4 py-3 text-amber-400 outline-none mb-4">
+    <div class="relative mb-4">
+      <input id="access-key" type="password" maxlength="16" placeholder="••••" class="pass-input w-full bg-black/50 border border-amber-500/25 rounded-xl px-4 py-3 pr-12 text-amber-400 outline-none">
+      <button type="button" id="btn-toggle-pass" onclick="togglePassVisibility()" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm font-bold px-2 py-1" style="background:transparent;border:none;cursor:pointer" title="Show/hide">👁</button>
+    </div>
     <button class="btn-gold mb-3" onclick="verifyAccess()">Enter Arena</button>
     <button class="btn-ghost w-full" onclick="hidePass()">Cancel</button>
   </div>
@@ -129,10 +133,13 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
       <span id="who-label" class="text-sm font-bold text-white"></span>
     </div>
     <div class="flex items-center gap-2 text-xs">
-      <span id="presence" class="presence-off font-bold">● …</span>
       <button class="btn-ghost px-3 py-2" onclick="softReload()" title="Reload page, stay logged in">↻ Reload</button>
       <button class="btn-ghost px-3 py-2" onclick="exitClass()">Exit</button>
     </div>
+  </div>
+  <div id="students-bar" class="mb-3 px-3 py-2 rounded-xl text-[11px]" style="background:rgba(15,23,42,.8);border:1px solid rgba(255,255,255,.08)">
+    <div class="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Students online</div>
+    <div id="students-list" class="text-slate-400 font-bold">● none yet</div>
   </div>
 
   <div class="grid lg:grid-cols-5 gap-4">
@@ -143,14 +150,22 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
         <canvas id="draw-canvas"></canvas>
       </div>
 
-      <!-- PGN step controls under board -->
-      <div class="panel p-2.5">
+      <!-- PGN step + optional engine (loads only when turned on) -->
+      <div class="panel p-2.5 space-y-2">
         <div class="flex flex-wrap items-center justify-center gap-1">
           <button class="tool nav-btn" onclick="navPly(0)" title="Start">⏮</button>
           <button class="tool nav-btn" onclick="navPly(pgnPly-1)" title="Previous">◀</button>
           <span id="ply-label" class="text-[12px] font-black text-amber-300 px-2 min-w-[76px] text-center">—</span>
           <button class="tool nav-btn" onclick="navPly(pgnPly+1)" title="Next">▶</button>
           <button class="tool nav-btn" onclick="navPly(9999)" title="End">⏭</button>
+          <button class="tool" id="btn-engine" onclick="toggleEngine()">Engine OFF</button>
+        </div>
+        <div id="engine-strip" class="hidden">
+          <div class="flex justify-between text-[11px] font-bold gap-2">
+            <span id="eval-text" class="text-slate-300">Eval: —</span>
+            <span id="best-text" class="text-amber-300">Best: —</span>
+          </div>
+          <p class="text-[10px] text-slate-500 mt-1 text-center">Built-in engine (same as Brainchess) · no download</p>
         </div>
       </div>
 
@@ -159,12 +174,13 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
         <div class="flex flex-wrap gap-2 justify-center">
           <button class="tool on" id="btn-teach" onclick="setMode('teach')">🎓 Teach</button>
           <button class="tool" id="btn-legal" onclick="setMode('legal')">♟ Legal</button>
-          <button class="tool" id="btn-setup" onclick="setMode('setup')">🧩 Setup</button>
+          <button class="tool" id="btn-setup" onclick="setMode('setup')">🧩 Add piece</button>
           <button class="tool" onclick="flipBoard()">Flip</button>
           <button class="tool" onclick="resetStart()">Start</button>
           <button class="tool" onclick="undoBoard()" title="Undo last change">↩ Undo</button>
           <button class="tool danger" onclick="emptyBoard()">Clear</button>
         </div>
+        <p id="setup-tip" class="hidden text-[10px] text-center text-emerald-300 font-bold">Add piece: TAP a piece under the board, then TAP a square. No dragging. Double-tap a board piece to remove.</p>
         <div class="flex flex-wrap gap-2 justify-center">
           <button class="tool green" id="btn-green" onclick="setMark('green')">🟢 Green</button>
           <button class="tool red" id="btn-red" onclick="setMark('red')">🔴 Red</button>
@@ -244,10 +260,11 @@ const firebaseConfig={apiKey:"AIzaSyCcSVTifrJhzXvhQ4m1UyObtCKd8QnKEUw",authDomai
 if(!firebase.apps.length) firebase.initializeApp(firebaseConfig);
 const db=firebase.firestore();
 const ROOM=db.collection('special_rooms').doc('masterclass_arena');
-const PRESENCE=db.collection('special_rooms').doc('presence_status');
+const PRESENCE_COL=ROOM.collection('presence');
 const MSGS=ROOM.collection('messages');
 const COACH_KEY='decipher1234', STUDENT_KEY='1122';
 const JITSI_ROOM='MindMastersAcademyLiveClass';
+const PRESENCE_STALE_MS=90000; // 90s without heartbeat = offline
 
 let myName='', isCoach=false, board=null, game=null;
 let mode='teach';
@@ -311,8 +328,8 @@ function enterClassroom(){
   document.getElementById('nav-role').textContent=isCoach?'COACH':'STUDENT';
   document.getElementById('nav-role').className='text-[10px] font-black uppercase tracking-widest '+(isCoach?'text-amber-400':'text-emerald-400');
 
+  monitorPresence(); // everyone sees who is online
   if(isCoach){
-    monitorPresence();
     var clearBtn=document.getElementById('btn-clear-chat');
     var tip=document.getElementById('chat-coach-tip');
     if(clearBtn) clearBtn.classList.remove('hidden');
@@ -320,7 +337,10 @@ function enterClassroom(){
   } else {
     setPresence('online');
     window.addEventListener('beforeunload', function(){
-      try{ PRESENCE.set({status:'offline', timestamp:firebase.firestore.FieldValue.serverTimestamp()}); }catch(e){}
+      try{ removeMyPresence(); }catch(e){}
+    });
+    window.addEventListener('pagehide', function(){
+      try{ removeMyPresence(); }catch(e){}
     });
   }
 
@@ -378,16 +398,59 @@ function tryRestoreSession(){
   }catch(e){ return false; }
 }
 
+function presenceId(name){
+  return String(name||'anon').toLowerCase().replace(/[^a-z0-9_-]/g,'_').slice(0,40) || 'anon';
+}
 function setPresence(status){
-  PRESENCE.set({status:status, name:myName, timestamp:firebase.firestore.FieldValue.serverTimestamp()}).catch(function(){});
+  if(isCoach) return; // coach is not listed as a student
+  var id=presenceId(myName);
+  PRESENCE_COL.doc(id).set({
+    name: myName,
+    status: status,
+    clientTs: Date.now(),
+    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+  }).catch(function(){});
+}
+function removeMyPresence(){
+  if(isCoach) return;
+  try{ PRESENCE_COL.doc(presenceId(myName)).delete(); }catch(e){}
+}
+function renderStudentsList(list){
+  var el=document.getElementById('students-list');
+  if(!el) return;
+  if(!list.length){
+    el.innerHTML='<span class="presence-off">● none online</span>';
+    return;
+  }
+  el.innerHTML=list.map(function(s){
+    return '<span class="presence-on" style="display:inline-block;margin:2px 6px 2px 0">● '+escapeHtml(s.name)+'</span>';
+  }).join('');
 }
 function monitorPresence(){
-  PRESENCE.onSnapshot(function(doc){
-    const d=doc.data()||{};
-    const el=document.getElementById('presence');
-    if(d.status==='online'){ el.textContent='● Student online'; el.className='presence-on font-bold text-xs'; }
-    else { el.textContent='● Student offline'; el.className='presence-off font-bold text-xs'; }
+  // Coach + students both see who is online (up to ~5)
+  PRESENCE_COL.onSnapshot(function(snap){
+    var now=Date.now();
+    var list=[];
+    snap.forEach(function(doc){
+      var d=doc.data()||{};
+      if(d.status!=='online') return;
+      var ts=d.clientTs || 0;
+      if(ts && (now-ts)>PRESENCE_STALE_MS) return; // stale heartbeat
+      if(d.name) list.push({name:d.name, id:doc.id});
+    });
+    list.sort(function(a,b){ return a.name.localeCompare(b.name); });
+    renderStudentsList(list);
+  }, function(){
+    var el=document.getElementById('students-list');
+    if(el) el.textContent='● presence offline';
   });
+}
+function togglePassVisibility(){
+  var inp=document.getElementById('access-key');
+  var btn=document.getElementById('btn-toggle-pass');
+  if(!inp) return;
+  if(inp.type==='password'){ inp.type='text'; if(btn) btn.textContent='🙈'; }
+  else { inp.type='password'; if(btn) btn.textContent='👁'; }
 }
 
 function pieceTheme(piece){
@@ -688,27 +751,41 @@ function redrawMarks(){
   applyMarkClasses();
 }
 function drawArrow(x1,y1,x2,y2){
+  // Lichess-style thick green arrow with clear triangular head
   var dx=x2-x1, dy=y2-y1;
   var len=Math.sqrt(dx*dx+dy*dy)||1;
-  // shorten so tip sits on target square centre more clearly
-  var shorten=Math.min(len*0.12, 14);
   var ux=dx/len, uy=dy/len;
-  var tx=x2-ux*shorten, ty=y2-uy*shorten;
-  var head=Math.max(18, Math.min(28, canvas.width/18));
-  var angle=Math.atan2(dy,dx);
-  ctx.strokeStyle='rgba(59,130,246,0.95)';
-  ctx.fillStyle='rgba(59,130,246,0.95)';
-  ctx.lineWidth=Math.max(5, canvas.width/90);
+  var sq=canvas.width/8;
+  // shaft stops before tip so head sits cleanly on target
+  var headLen=Math.max(sq*0.42, 22);
+  var headW=Math.max(sq*0.28, 14);
+  var shaftW=Math.max(sq*0.14, 8);
+  var tipX=x2-ux*(sq*0.08), tipY=y2-uy*(sq*0.08);
+  var baseX=tipX-ux*headLen, baseY=tipY-uy*headLen;
+  var px=-uy, py=ux; // perpendicular
+
+  ctx.save();
+  ctx.globalAlpha=0.92;
+  ctx.fillStyle='#26a69a'; // Lichess-like teal/green
+  ctx.strokeStyle='#26a69a';
   ctx.lineCap='round';
-  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(tx,ty); ctx.stroke();
-  // larger filled arrowhead
+  ctx.lineJoin='round';
+
+  // shaft as thick line ending at head base
+  ctx.lineWidth=shaftW;
   ctx.beginPath();
-  ctx.moveTo(x2,y2);
-  ctx.lineTo(x2-head*Math.cos(angle-0.45), y2-head*Math.sin(angle-0.45));
-  ctx.lineTo(x2-head*0.45*Math.cos(angle), y2-head*0.45*Math.sin(angle));
-  ctx.lineTo(x2-head*Math.cos(angle+0.45), y2-head*Math.sin(angle+0.45));
+  ctx.moveTo(x1+ux*(sq*0.08), y1+uy*(sq*0.08));
+  ctx.lineTo(baseX, baseY);
+  ctx.stroke();
+
+  // solid triangular head
+  ctx.beginPath();
+  ctx.moveTo(tipX, tipY);
+  ctx.lineTo(baseX+px*headW, baseY+py*headW);
+  ctx.lineTo(baseX-px*headW, baseY-py*headW);
   ctx.closePath();
   ctx.fill();
+  ctx.restore();
 }
 function resizeCanvas(){
   var el=document.querySelector('#board .board-b72b1') || document.getElementById('board');
@@ -806,22 +883,24 @@ function undoBoard(){
 }
 
 function setMode(m){
-  mode=m; markMode=null; sourceSq=null; arrowFrom=null;
+  mode=m; markMode=null; sourceSq=null; arrowFrom=null; spareSelected=null;
   document.getElementById('btn-teach').classList.toggle('on', m==='teach');
   document.getElementById('btn-legal').classList.toggle('on', m==='legal');
   document.getElementById('btn-setup').classList.toggle('on', m==='setup');
   document.getElementById('btn-green').classList.remove('on');
   document.getElementById('btn-red').classList.remove('on');
   document.getElementById('btn-arrow').classList.remove('on');
+  var tip=document.getElementById('setup-tip');
+  if(tip) tip.classList.toggle('hidden', m!=='setup');
   document.getElementById('move-hint').textContent=
-    m==='setup' ? 'Setup: tap a tray piece type, then tap a square to place it. Tap a board piece then empty square to move. Tap piece twice to remove.' :
+    m==='setup' ? 'Add piece: TAP a piece under the board, then TAP a square. No dragging. Double-tap a piece on the board to remove it.' :
     m==='legal' ? 'Legal mode: tap piece, then legal square.' :
-    'Teach: tap any piece, then tap destination (white or black).';
+    'Teach: tap any piece, then tap destination (white or black). Use Add piece to place extras.';
   if(m==='legal'){
     try{ game.load(board.fen()+' w - - 0 1'); }catch(e){ game=new Chess(); }
   }
-  initBoard();
-  setStatus(m==='teach'?'Teach mode — any color':m==='legal'?'Legal moves only':'Setup mode');
+  initBoard(); // always click-only (draggable:false); spare tray only in setup
+  setStatus(m==='teach'?'Teach mode — any color':m==='legal'?'Legal moves only':'Add piece · click only');
 }
 
 function flipBoard(){ board.orientation(board.orientation()==='white'?'black':'white'); setTimeout(redrawMarks,80); }
@@ -1022,6 +1101,7 @@ function navPly(target){
   if (pgnPly === 0) setStatus('Start of game');
   else if (pgnPly === max) setStatus('End of game · ' + (pgnHistory[pgnPly-1] ? pgnHistory[pgnPly-1].san : ''));
   else setStatus('Move ' + pgnPly + ': ' + (pgnHistory[pgnPly-1] ? pgnHistory[pgnPly-1].san : ''));
+  if (engineOn) requestEngineEval();
 }
 
 function listenChat(){
@@ -1158,13 +1238,121 @@ function startPresenceHeartbeat(){
   if(window._presenceIv) clearInterval(window._presenceIv);
   if(isCoach) return;
   setPresence('online');
-  window._presenceIv=setInterval(function(){ setPresence('online'); }, 45000);
+  // Heartbeat every 25s so coach list stays accurate (~90s stale cutoff)
+  window._presenceIv=setInterval(function(){ setPresence('online'); }, 25000);
 }
 
 function exitClass(){
-  if(!isCoach) setPresence('offline');
+  if(!isCoach){
+    try{ removeMyPresence(); }catch(e){}
+  }
+  if(window._presenceIv) clearInterval(window._presenceIv);
   clearClassSession();
   location.href='akingapp.html';
+}
+
+/* ── Built-in engine (same minimax as Brainchess — no CDN / Worker) ── */
+var engineOn=false, engineBusy=false;
+var PVAL={p:100,n:320,b:330,r:500,q:900,k:20000};
+var PSTP=[[0,0,0,0,0,0,0,0],[50,50,50,50,50,50,50,50],[10,10,20,30,30,20,10,10],[5,5,10,25,25,10,5,5],[0,0,0,20,20,0,0,0],[5,-5,-10,0,0,-10,-5,5],[5,10,10,-20,-20,10,10,5],[0,0,0,0,0,0,0,0]];
+var PSTN=[[-50,-40,-30,-30,-30,-30,-40,-50],[-40,-20,0,0,0,0,-20,-40],[-30,0,10,15,15,10,0,-30],[-30,5,15,20,20,15,5,-30],[-30,0,15,20,20,15,0,-30],[-30,5,10,15,15,10,5,-30],[-40,-20,0,5,5,0,-20,-40],[-50,-40,-30,-30,-30,-30,-40,-50]];
+function evalBoard(c){
+  if(c.in_checkmate()) return c.turn()==='w'?-99999:99999;
+  if(c.in_draw()||c.in_stalemate()||c.in_threefold_repetition()) return 0;
+  var b=c.board(), s=0, r, f, p, v, pv;
+  for(r=0;r<8;r++) for(f=0;f<8;f++){
+    p=b[r][f]; if(!p) continue;
+    v=PVAL[p.type]||0; pv=0;
+    if(p.type==='p') pv=(PSTP[p.color==='w'?r:7-r]||[])[f]||0;
+    else if(p.type==='n') pv=(PSTN[p.color==='w'?r:7-r]||[])[f]||0;
+    s+=(p.color==='w'?1:-1)*(v+pv);
+  }
+  return s;
+}
+function minimax(c, depth, alpha, beta, maximizing){
+  if(depth===0||c.game_over()) return evalBoard(c);
+  var moves=c.moves({verbose:true});
+  moves.sort(function(a,b){ return (b.captured?1:0)-(a.captured?1:0); });
+  var i, m, v, best;
+  if(maximizing){
+    best=-Infinity;
+    for(i=0;i<moves.length;i++){
+      m=moves[i]; c.move(m); v=minimax(c,depth-1,alpha,beta,false); c.undo();
+      if(v>best) best=v; if(v>alpha) alpha=v; if(beta<=alpha) break;
+    }
+    return best;
+  }
+  best=Infinity;
+  for(i=0;i<moves.length;i++){
+    m=moves[i]; c.move(m); v=minimax(c,depth-1,alpha,beta,true); c.undo();
+    if(v<best) best=v; if(v<beta) beta=v; if(beta<=alpha) break;
+  }
+  return best;
+}
+function pickEngineMove(c, depth){
+  var moves=c.moves({verbose:true});
+  if(!moves.length) return null;
+  moves.sort(function(a,b){ return (b.captured?1:0)-(a.captured?1:0); });
+  var aiIsWhite=c.turn()==='w';
+  var best=moves[0], bestV=aiIsWhite?-Infinity:Infinity, i, m, v;
+  for(i=0;i<moves.length;i++){
+    m=moves[i]; c.move(m);
+    v=minimax(c, depth-1, -Infinity, Infinity, !aiIsWhite);
+    c.undo();
+    if(aiIsWhite ? (v>bestV) : (v<bestV)){ bestV=v; best=m; }
+  }
+  return best;
+}
+function toggleEngine(){
+  engineOn=!engineOn;
+  var btn=document.getElementById('btn-engine');
+  var strip=document.getElementById('engine-strip');
+  if(engineOn){
+    if(btn){ btn.classList.add('on'); btn.textContent='Engine ON'; }
+    if(strip) strip.classList.remove('hidden');
+    requestEngineEval();
+  } else {
+    if(btn){ btn.classList.remove('on'); btn.textContent='Engine OFF'; }
+    if(strip) strip.classList.add('hidden');
+    document.querySelectorAll('#board .hl-engine').forEach(function(el){ el.classList.remove('hl-engine'); });
+  }
+}
+function requestEngineEval(){
+  if(!engineOn || !game || engineBusy) return;
+  engineBusy=true;
+  var et=document.getElementById('eval-text'), bt=document.getElementById('best-text');
+  if(et) et.textContent='Eval: …';
+  if(bt) bt.textContent='Best: …';
+  // yield to UI so page stays responsive
+  setTimeout(function(){
+    try{
+      var c=new Chess();
+      try{ c.load(game.fen()); }catch(e){ engineBusy=false; return; }
+      var score=evalBoard(c);
+      // show from side-to-move perspective
+      var display=score/100;
+      if(c.turn()==='b') display=-display;
+      var text=(display>0?'+':'')+display.toFixed(2);
+      if(c.in_checkmate()) text=(c.turn()==='w'?'-M1':'M1');
+      if(et) et.textContent='Eval: '+text;
+
+      var best=pickEngineMove(c, 2);
+      document.querySelectorAll('#board .hl-engine').forEach(function(el){ el.classList.remove('hl-engine'); });
+      if(best){
+        if(bt) bt.textContent='Best: '+best.from+'→'+best.to+(best.san?' ('+best.san+')':'');
+        if(engineOn){
+          highlightSq(best.from,'hl-engine');
+          highlightSq(best.to,'hl-engine');
+        }
+      } else {
+        if(bt) bt.textContent='Best: —';
+      }
+    }catch(e){
+      if(et) et.textContent='Eval: —';
+      if(bt) bt.textContent='Best: —';
+    }
+    engineBusy=false;
+  }, 30);
 }
 
 try{
