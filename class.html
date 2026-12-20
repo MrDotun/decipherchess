@@ -165,7 +165,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
           <span id="ply-label" class="text-[12px] font-black text-amber-300 px-2 min-w-[76px] text-center">—</span>
           <button class="tool nav-btn" onclick="navPly(pgnPly+1)" title="Next">▶</button>
           <button class="tool nav-btn" onclick="navPly(9999)" title="End">⏭</button>
-          <button class="tool" id="btn-engine" onclick="toggleEngine()">Engine OFF</button>
+          <button class="tool hidden" id="btn-engine" onclick="toggleEngine()">Engine OFF</button>
         </div>
         <div id="engine-strip" class="hidden">
           <div class="flex justify-between text-[11px] font-bold gap-2">
@@ -173,7 +173,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
             <span id="best-text" class="text-amber-300">Best: —</span>
           </div>
           <div id="engine-note" class="mt-2 text-[11px] text-slate-200 leading-snug bg-black/30 rounded-lg px-2 py-1.5 min-h-[2.5rem]">Annotation will appear here</div>
-          <p class="text-[10px] text-slate-500 mt-1 text-center">Decipher Engine · ~2300+ · instant · stays on until you turn it off</p>
+          <p class="text-[10px] text-slate-500 mt-1 text-center">Decipher Engine · coach controls · side-to-move aware</p>
         </div>
       </div>
 
@@ -342,6 +342,8 @@ function enterClassroom(){
 
   monitorPresence(); // everyone sees who is online
   if(isCoach){
+    var engBtn=document.getElementById('btn-engine');
+    if(engBtn) engBtn.classList.remove('hidden');
     var clearBtn=document.getElementById('btn-clear-chat');
     var tip=document.getElementById('chat-coach-tip');
     if(clearBtn) clearBtn.classList.remove('hidden');
@@ -878,14 +880,56 @@ function updateMoveUI(){
   updatePlyLabel();
 }
 
+function pushEngineBroadcast(){
+  if(!isCoach) return;
+  var payload={
+    engineOn: !!engineOn,
+    engineEval: (document.getElementById('eval-text')||{}).textContent || '',
+    engineBest: (document.getElementById('best-text')||{}).textContent || '',
+    engineNote: (document.getElementById('engine-note')||{}).innerHTML || '',
+    engineArrow: engineArrow || null,
+    engineBy: myName,
+    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+  };
+  ROOM.set(payload,{merge:true}).catch(function(){});
+}
 function pushState(){
   if(!board) return;
   var fen=board.fen();
   var payload={ fen:fen, marks:marks, mode:mode, updatedBy:myName, timestamp:firebase.firestore.FieldValue.serverTimestamp() };
   try{ payload.fullFen=game.fen(); payload.pgn=game.pgn(); }catch(e){}
+  if(isCoach){
+    payload.engineOn=!!engineOn;
+    payload.engineEval=(document.getElementById('eval-text')||{}).textContent||'';
+    payload.engineBest=(document.getElementById('best-text')||{}).textContent||'';
+    payload.engineNote=(document.getElementById('engine-note')||{}).innerHTML||'';
+    payload.engineArrow=engineArrow||null;
+  }
   ROOM.set(payload,{merge:true}).catch(function(){});
 }
 
+function applyRemoteEngine(d){
+  // Students mirror coach engine UI; coach ignores remote engine except initial
+  if(isCoach) return;
+  var on = !!d.engineOn;
+  engineOn = on;
+  var strip=document.getElementById('engine-strip');
+  if(strip) strip.classList.toggle('hidden', !on);
+  if(!on){
+    engineArrow=null;
+    setEngineNote('');
+    redrawMarks();
+    return;
+  }
+  var et=document.getElementById('eval-text'), bt=document.getElementById('best-text');
+  if(et && d.engineEval) et.textContent=d.engineEval;
+  if(bt && d.engineBest) bt.textContent=d.engineBest;
+  if(d.engineNote) setEngineNote(d.engineNote);
+  if(d.engineArrow && d.engineArrow.from && d.engineArrow.to){
+    engineArrow={from:d.engineArrow.from, to:d.engineArrow.to};
+  } else engineArrow=null;
+  redrawMarks();
+}
 function listenRoom(){
   ROOM.onSnapshot(function(doc){
     var d=doc.data(); if(!d) return;
@@ -904,12 +948,18 @@ function listenRoom(){
         board.position(r, false);
         try{
           if(d.fullFen) game.load(d.fullFen);
-          else game=new Chess(r+' w - - 0 1');
+          else {
+            // Prefer fullFen for side-to-move; fallback white
+            game=new Chess(r+' w - - 0 1');
+          }
         }catch(e){}
         updateMoveUI();
         applyingRemote=false;
+        if(isCoach && engineOn) requestEngineEval();
       }
     }
+    // Engine visibility: only when coach has turned it on
+    if(typeof d.engineOn !== 'undefined') applyRemoteEngine(d);
   }, function(){ setStatus('Connection issue'); });
 }
 
@@ -1353,16 +1403,27 @@ var PVAL={p:100,n:320,b:330,r:500,q:900,k:20000};
 var PSTP=[[0,0,0,0,0,0,0,0],[50,50,50,50,50,50,50,50],[10,10,20,30,30,20,10,10],[5,5,10,25,25,10,5,5],[0,0,0,20,20,0,0,0],[5,-5,-10,0,0,-10,-5,5],[5,10,10,-20,-20,10,10,5],[0,0,0,0,0,0,0,0]];
 var PSTN=[[-50,-40,-30,-30,-30,-30,-40,-50],[-40,-20,0,0,0,0,-20,-40],[-30,0,10,15,15,10,0,-30],[-30,5,15,20,20,15,5,-30],[-30,0,15,20,20,15,0,-30],[-30,5,10,15,15,10,5,-30],[-40,-20,0,5,5,0,-20,-40],[-50,-40,-30,-30,-30,-30,-40,-50]];
 function evalBoard(c){
+  // Always returns score from White's perspective (positive = White better)
   if(c.in_checkmate()) return c.turn()==='w'?-99999:99999;
   if(c.in_draw()||c.in_stalemate()||c.in_threefold_repetition()) return 0;
   var b=c.board(), s=0, r, f, p, v, pv;
+  var center={3:1,4:1};
   for(r=0;r<8;r++) for(f=0;f<8;f++){
     p=b[r][f]; if(!p) continue;
     v=PVAL[p.type]||0; pv=0;
     if(p.type==='p') pv=(PSTP[p.color==='w'?r:7-r]||[])[f]||0;
     else if(p.type==='n') pv=(PSTN[p.color==='w'?r:7-r]||[])[f]||0;
+    else if(p.type==='b'||p.type==='r'||p.type==='q'){
+      // mild centralization
+      pv = (center[f]?8:0) + (center[r]?6:0);
+    }
     s+=(p.color==='w'?1:-1)*(v+pv);
   }
+  // Small mobility: legal moves for side to move
+  try{
+    var mob=c.moves().length;
+    s += (c.turn()==='w'?1:-1)*Math.min(20, mob);
+  }catch(e){}
   return s;
 }
 function minimax(c, depth, alpha, beta, maximizing){
@@ -1415,12 +1476,17 @@ function applyEngineUiOff(){
   redrawMarks();
 }
 function toggleEngine(){
+  if(!isCoach){
+    setStatus('Only the coach can turn the engine on or off');
+    return;
+  }
   engineOn=!engineOn;
   if(engineOn){
     applyEngineUiOn();
     requestEngineEval();
   } else {
     applyEngineUiOff();
+    pushEngineBroadcast();
   }
 }
 function setEngineNote(htmlText){
@@ -1473,6 +1539,8 @@ function annotateMoveText(gameBefore, moveVerbose, gameAfter){
 }
 function requestEngineEval(){
   if(!engineOn || !game) return;
+  // Only coach runs the engine; students receive results via Firebase
+  if(!isCoach) return;
   var myGen=++engineGen;
   engineBusy=true;
   var et=document.getElementById('eval-text'), bt=document.getElementById('best-text');
@@ -1480,24 +1548,27 @@ function requestEngineEval(){
   if(bt) bt.textContent='Best: …';
   setEngineNote('<span class="text-slate-500">Thinking…</span>');
   applyEngineUiOn();
-  // Instant local engine (no network)
   setTimeout(function(){
     if(myGen!==engineGen || !engineOn){ engineBusy=false; return; }
     try{
       var fen=game.fen();
       var c=new Chess();
       try{ c.load(fen); }catch(e){ engineBusy=false; return; }
-      var score=evalBoard(c);
-      var display=score/100;
-      if(c.turn()==='b') display=-display;
-      var text=(display>0?'+':'')+display.toFixed(2);
-      if(c.in_checkmate()) text=(c.turn()==='w'?'-M1':'M1');
-      if(et) et.textContent='Eval: '+text;
+      var stm=c.turn(); // side to move — engine is turn-sensitive
+      // Eval always from White's point of view (standard chess display)
+      var scoreW=evalBoard(c); // positive = White better
+      var text=(scoreW>0?'+':'')+(scoreW/100).toFixed(2);
+      if(c.in_checkmate()) text=(stm==='w'?'-M1':'M1');
+      if(et) et.textContent='Eval: '+text+' · '+(stm==='w'?'White':'Black')+' to move';
 
       var before=new Chess(c.fen());
-      var best=pickEngineMove(c, 3); // depth 3 for slightly stronger local
+      // Best move for the side to move only
+      var best=pickEngineMove(c, 3);
+      if(best && best.color===stm){
+        // ok
+      }
       if(best){
-        if(bt) bt.textContent='Best: '+(best.san|| (best.from+'→'+best.to));
+        if(bt) bt.textContent='Best ('+(stm==='w'?'White':'Black')+'): '+(best.san|| (best.from+'→'+best.to));
         engineArrow={from:best.from, to:best.to};
         var after=new Chess(before.fen());
         var played=after.move({from:best.from, to:best.to, promotion:best.promotion||'q'});
@@ -1511,6 +1582,7 @@ function requestEngineEval(){
         setEngineNote('<span class="text-slate-500">No legal moves</span>');
       }
       redrawMarks();
+      pushEngineBroadcast();
     }catch(e){
       if(et) et.textContent='Eval: —';
       if(bt) bt.textContent='Best: —';
