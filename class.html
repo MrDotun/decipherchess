@@ -24,9 +24,26 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
 .live-dot{width:9px;height:9px;background:#ef4444;border-radius:50%;display:inline-block;animation:pulse 1.5s infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(239,68,68,.55)}70%{box-shadow:0 0 0 10px transparent}}
 .hidden{display:none!important}
-#board-wrap{position:relative;max-width:100%;margin:0 auto}
-#board{width:100%;max-width:480px;margin:0 auto}
-#board .board-b72b1{border-radius:10px;box-shadow:0 16px 40px rgba(0,0,0,.45),0 0 0 3px rgba(232,197,71,.25)}
+#board-wrap{position:relative;max-width:100%;margin:0 auto;color-scheme:only light;forced-color-adjust:none;-webkit-forced-color-adjust:none}
+#board{width:100%;max-width:480px;margin:0 auto;color-scheme:only light;forced-color-adjust:none;-webkit-forced-color-adjust:none;isolation:isolate}
+#board, #board *{forced-color-adjust:none;-webkit-forced-color-adjust:none}
+#board .board-b72b1{border-radius:10px;box-shadow:0 16px 40px rgba(0,0,0,.45),0 0 0 3px rgba(232,197,71,.25);background:#f0d9b5!important;color-scheme:only light}
+/* Hard-lock square colors (survive Android/Chrome force-dark) */
+#board .white-1e1d7, #board [class*="white-"]{
+  background-color:#f0d9b5!important;
+  background-image:none!important;
+  filter:none!important;
+}
+#board .black-3c85d, #board [class*="black-"]{
+  background-color:#b58863!important;
+  background-image:none!important;
+  filter:none!important;
+}
+#board img, #board .piece-417db{
+  filter:none!important;
+  opacity:1!important;
+  -webkit-filter:none!important;
+}
 #board .spare-pieces-7492f{padding:8px 0}
 #board .spare-pieces-7492f img{width:12%!important;height:auto!important}
 #draw-canvas{position:absolute;left:50%;transform:translateX(-50%);top:0;z-index:15;pointer-events:none;max-width:480px}
@@ -197,10 +214,11 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
         </div>
         <div class="flex flex-wrap gap-2 justify-center items-center">
           <span class="text-[10px] font-black uppercase text-slate-500">Theme</span>
-          <button class="tool" onclick="setBoardColors('#f0d9b5','#b58863')">Classic</button>
+          <button class="tool" onclick="setBoardColors('#f5deb3','#8b5a2b')">Classic</button>
           <button class="tool" onclick="setBoardColors('#eeeed2','#769656')">Green</button>
           <button class="tool" onclick="setBoardColors('#c8c8d8','#4a4a6a')">Night</button>
           <button class="tool" onclick="setBoardColors('#e8c48a','#8b5a2b')">Wood</button>
+          <button class="tool danger" onclick="resetBoardColors()" title="Fix bad board colors">Fix colors</button>
         </div>
       </div>
 
@@ -285,7 +303,7 @@ let myName='', isCoach=false, board=null, game=null;
 let mode='teach';
 let markMode=null, sourceSq=null, arrowFrom=null;
 let marks={green:[], red:[], arrows:[]};
-let lightSq='#f0d9b5', darkSq='#b58863';
+let lightSq='#f5deb3', darkSq='#8b5a2b';
 let applyingRemote=false;
 let spareSelected=null;
 let boardHistory=[];
@@ -472,8 +490,28 @@ function togglePassVisibility(){
 }
 
 function pieceTheme(piece){
-  var c=piece.charAt(0).toLowerCase()+piece.charAt(1).toLowerCase();
-  return 'https://images.chesscomfiles.com/chess-themes/pieces/neo/150/'+c+'.png';
+  // chessboard.js passes "wP", "bK", etc. — keep correct case
+  var code = (piece && piece.length >= 2)
+    ? (piece.charAt(0).toLowerCase() + piece.charAt(1).toUpperCase())
+    : piece;
+  // Wikimedia Wikipedia set — clear black vs white, works when Chess.com CDN is blocked
+  var map = {
+    wP:'https://upload.wikimedia.org/wikipedia/commons/4/45/Chess_plt45.svg',
+    wN:'https://upload.wikimedia.org/wikipedia/commons/7/70/Chess_nlt45.svg',
+    wB:'https://upload.wikimedia.org/wikipedia/commons/b/b1/Chess_blt45.svg',
+    wR:'https://upload.wikimedia.org/wikipedia/commons/7/72/Chess_rlt45.svg',
+    wQ:'https://upload.wikimedia.org/wikipedia/commons/1/15/Chess_qlt45.svg',
+    wK:'https://upload.wikimedia.org/wikipedia/commons/4/42/Chess_klt45.svg',
+    bP:'https://upload.wikimedia.org/wikipedia/commons/c/c7/Chess_pdt45.svg',
+    bN:'https://upload.wikimedia.org/wikipedia/commons/e/ef/Chess_ndt45.svg',
+    bB:'https://upload.wikimedia.org/wikipedia/commons/9/98/Chess_bdt45.svg',
+    bR:'https://upload.wikimedia.org/wikipedia/commons/f/ff/Chess_rdt45.svg',
+    bQ:'https://upload.wikimedia.org/wikipedia/commons/4/47/Chess_qdt45.svg',
+    bK:'https://upload.wikimedia.org/wikipedia/commons/f/f0/Chess_kdt45.svg'
+  };
+  if(map[code]) return map[code];
+  // Secondary: Chess.com neo with correct case
+  return 'https://images.chesscomfiles.com/chess-themes/pieces/neo/150/' + code + '.png';
 }
 
 function initBoard(){
@@ -873,6 +911,7 @@ function resizeCanvas(){
 }
 
 function updateMoveUI(){
+  try{ applyBoardColors(); }catch(e){}
   try{
     var hist=game.history({verbose:true}), html='', i, n;
     for(i=0;i<hist.length;i+=2){
@@ -965,8 +1004,9 @@ function listenRoom(){
     // Engine visibility: only when coach has turned it on
     if(typeof d.engineOn !== 'undefined') applyRemoteEngine(d);
     if(d.boardLight && d.boardDark){
-      if(d.boardLight!==lightSq || d.boardDark!==darkSq){
-        lightSq=d.boardLight; darkSq=d.boardDark; applyBoardColors();
+      var s=sanitizeBoardColors(d.boardLight, d.boardDark);
+      if(s.l!==lightSq || s.d!==darkSq){
+        lightSq=s.l; darkSq=s.d; applyBoardColors();
       }
     }
   }, function(){ setStatus('Connection issue'); });
@@ -1068,20 +1108,75 @@ function emptyBoard(){
   setStatus('Empty — tap spare piece, then square · Undo available');
 }
 
+function hexLum(hex){
+  try{
+    hex=String(hex||'').replace('#','');
+    if(hex.length===3) hex=hex[0]+hex[0]+hex[1]+hex[1]+hex[2]+hex[2];
+    if(hex.length!==6) return 0;
+    var r=parseInt(hex.substr(0,2),16)/255, g=parseInt(hex.substr(2,2),16)/255, b=parseInt(hex.substr(4,2),16)/255;
+    return 0.2126*r + 0.7152*g + 0.0722*b;
+  }catch(e){ return 0; }
+}
+function sanitizeBoardColors(l,d){
+  // Light squares must actually be light; otherwise force Classic wood
+  var L=l||'#f5deb3', D=d||'#8b5a2b';
+  if(hexLum(L) < 0.45){ L='#f5deb3'; D='#8b5a2b'; }
+  if(hexLum(L) - hexLum(D) < 0.15){ L='#f5deb3'; D='#8b5a2b'; }
+  return {l:L, d:D};
+}
 function setBoardColors(l,d){
-  lightSq=l; darkSq=d; applyBoardColors();
+  var s=sanitizeBoardColors(l,d);
+  lightSq=s.l; darkSq=s.d;
+  applyBoardColors();
   if(isCoach){
     try{ ROOM.set({ boardLight: lightSq, boardDark: darkSq }, {merge:true}); }catch(e){}
   }
 }
+function resetBoardColors(){
+  setBoardColors('#f5deb3','#8b5a2b');
+  setStatus('Board colors reset to Classic');
+}
 function applyBoardColors(){
+  var s=sanitizeBoardColors(lightSq, darkSq);
+  lightSq=s.l; darkSq=s.d;
   var st=document.getElementById('board-color-style');
   if(!st){ st=document.createElement('style'); st.id='board-color-style'; document.head.appendChild(st); }
-  // Strong selectors so mobile/theme CSS cannot wash out the board
   st.textContent =
-    '#board .white-1e1d7, #board .white-1e1a7, .chessboard-63f37 .white-1e1d7{background-color:'+lightSq+'!important;background-image:none!important}'+
-    '#board .black-3c85d, #board .black-3c85d, .chessboard-63f37 .black-3c85d{background-color:'+darkSq+'!important;background-image:none!important}'+
-    '#board img{opacity:1!important;filter:none!important}';
+    '#board-wrap,#board,#board .board-b72b1{color-scheme:only light!important;forced-color-adjust:none!important;-webkit-forced-color-adjust:none!important;background:transparent!important}'+
+    '#board .square-55d63{forced-color-adjust:none!important}'+
+    '#board .white-1e1d7,#board .white-1e1a7,#board [class*="white-"]{background-color:'+lightSq+'!important;background-image:none!important;filter:none!important;-webkit-filter:none!important}'+
+    '#board .black-3c85d,#board [class*="black-"]{background-color:'+darkSq+'!important;background-image:none!important;filter:none!important;-webkit-filter:none!important}'+
+    '#board img,#board .piece-417db{opacity:1!important;filter:none!important;-webkit-filter:none!important;mix-blend-mode:normal!important}';
+  try{
+    var root=document.getElementById('board');
+    if(root){
+      var whites=root.querySelectorAll('[class*="white-"]');
+      var blacks=root.querySelectorAll('[class*="black-"]');
+      // If selectors fail (some builds), paint alternating squares by position
+      if(!whites.length && !blacks.length){
+        root.querySelectorAll('.square-55d63').forEach(function(el,i){
+          // chessboard squares include data-square
+          var sq=el.getAttribute('data-square')||'';
+          var file=sq.charCodeAt(0)-97, rank=parseInt(sq[1],10);
+          var isLight=((file+rank)%2===1);
+          el.style.setProperty('background-color', isLight?lightSq:darkSq, 'important');
+          el.style.setProperty('background-image', 'none', 'important');
+          el.style.setProperty('filter', 'none', 'important');
+        });
+      } else {
+        whites.forEach(function(el){
+          el.style.setProperty('background-color', lightSq, 'important');
+          el.style.setProperty('background-image', 'none', 'important');
+          el.style.setProperty('filter', 'none', 'important');
+        });
+        blacks.forEach(function(el){
+          el.style.setProperty('background-color', darkSq, 'important');
+          el.style.setProperty('background-image', 'none', 'important');
+          el.style.setProperty('filter', 'none', 'important');
+        });
+      }
+    }
+  }catch(e){}
 }
 function copyPgn(){
   var p=''; try{ p=game.pgn(); }catch(e){}
