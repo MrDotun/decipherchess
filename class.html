@@ -173,7 +173,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
             <span id="best-text" class="text-amber-300">Best: —</span>
           </div>
           <div id="engine-note" class="mt-2 text-[11px] text-slate-200 leading-snug bg-black/30 rounded-lg px-2 py-1.5 min-h-[2.5rem]">Annotation will appear here</div>
-          <p class="text-[10px] text-slate-500 mt-1 text-center">Decipher Engine · coach controls · side-to-move aware</p>
+          <p class="text-[10px] text-slate-500 mt-1 text-center">Decipher Engine · ~2100 · fast · coach controls</p>
         </div>
       </div>
 
@@ -199,7 +199,8 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
           <span class="text-[10px] font-black uppercase text-slate-500">Theme</span>
           <button class="tool" onclick="setBoardColors('#f0d9b5','#b58863')">Classic</button>
           <button class="tool" onclick="setBoardColors('#eeeed2','#769656')">Green</button>
-          <button class="tool" onclick="setBoardColors('#e8e8e8','#4a4a6a')">Night</button>
+          <button class="tool" onclick="setBoardColors('#c8c8d8','#4a4a6a')">Night</button>
+          <button class="tool" onclick="setBoardColors('#e8c48a','#8b5a2b')">Wood</button>
         </div>
       </div>
 
@@ -266,6 +267,8 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
 
 <script src="chess-principles.js"></script>
 <script src="motives-global.js"></script>
+<script src="positional-global.js"></script>
+<script src="threats-global.js"></script>
 
 <script>
 const firebaseConfig={apiKey:"AIzaSyCcSVTifrJhzXvhQ4m1UyObtCKd8QnKEUw",authDomain:"assignments-de95a.firebaseapp.com",projectId:"assignments-de95a",storageBucket:"assignments-de95a.firebasestorage.app",messagingSenderId:"1088073398299",appId:"1:1088073398299:web:dab1f57ac1d63b10dba0be"};
@@ -338,6 +341,7 @@ function enterClassroom(){
   document.getElementById('classroom').classList.remove('hidden');
   document.getElementById('who-label').textContent=myName;
   document.getElementById('nav-role').textContent=isCoach?'COACH':'STUDENT';
+  applyBoardColors();
   document.getElementById('nav-role').className='text-[10px] font-black uppercase tracking-widest '+(isCoach?'text-amber-400':'text-emerald-400');
 
   monitorPresence(); // everyone sees who is online
@@ -960,6 +964,11 @@ function listenRoom(){
     }
     // Engine visibility: only when coach has turned it on
     if(typeof d.engineOn !== 'undefined') applyRemoteEngine(d);
+    if(d.boardLight && d.boardDark){
+      if(d.boardLight!==lightSq || d.boardDark!==darkSq){
+        lightSq=d.boardLight; darkSq=d.boardDark; applyBoardColors();
+      }
+    }
   }, function(){ setStatus('Connection issue'); });
 }
 
@@ -1061,11 +1070,18 @@ function emptyBoard(){
 
 function setBoardColors(l,d){
   lightSq=l; darkSq=d; applyBoardColors();
+  if(isCoach){
+    try{ ROOM.set({ boardLight: lightSq, boardDark: darkSq }, {merge:true}); }catch(e){}
+  }
 }
 function applyBoardColors(){
   var st=document.getElementById('board-color-style');
   if(!st){ st=document.createElement('style'); st.id='board-color-style'; document.head.appendChild(st); }
-  st.textContent='.white-1e1d7{background:'+lightSq+'!important}.black-3c85d{background:'+darkSq+'!important}';
+  // Strong selectors so mobile/theme CSS cannot wash out the board
+  st.textContent =
+    '#board .white-1e1d7, #board .white-1e1a7, .chessboard-63f37 .white-1e1d7{background-color:'+lightSq+'!important;background-image:none!important}'+
+    '#board .black-3c85d, #board .black-3c85d, .chessboard-63f37 .black-3c85d{background-color:'+darkSq+'!important;background-image:none!important}'+
+    '#board img{opacity:1!important;filter:none!important}';
 }
 function copyPgn(){
   var p=''; try{ p=game.pgn(); }catch(e){}
@@ -1537,60 +1553,125 @@ function annotateMoveText(gameBefore, moveVerbose, gameAfter){
     return html;
   }catch(e){ return ''; }
 }
+var garboWorker = null;
+var garboGen = 0;
+
+function ensureGarboWorker(){
+  if(garboWorker) return garboWorker;
+  try{
+    garboWorker = new Worker('garbochess-worker.js');
+  }catch(e){
+    garboWorker = null;
+  }
+  return garboWorker;
+}
+
 function requestEngineEval(){
   if(!engineOn || !game) return;
-  // Only coach runs the engine; students receive results via Firebase
   if(!isCoach) return;
-  var myGen=++engineGen;
-  engineBusy=true;
-  var et=document.getElementById('eval-text'), bt=document.getElementById('best-text');
-  if(et) et.textContent='Eval: …';
-  if(bt) bt.textContent='Best: …';
-  setEngineNote('<span class="text-slate-500">Thinking…</span>');
+  var myGen = ++engineGen;
+  engineBusy = true;
+  var et = document.getElementById('eval-text');
+  var bt = document.getElementById('best-text');
+  if(et) et.textContent = 'Eval: …';
+  if(bt) bt.textContent = 'Best: …';
+  setEngineNote('<span class="text-slate-500">Analyzing…</span>');
   applyEngineUiOn();
-  setTimeout(function(){
-    if(myGen!==engineGen || !engineOn){ engineBusy=false; return; }
-    try{
-      var fen=game.fen();
-      var c=new Chess();
-      try{ c.load(fen); }catch(e){ engineBusy=false; return; }
-      var stm=c.turn(); // side to move — engine is turn-sensitive
-      // Eval always from White's point of view (standard chess display)
-      var scoreW=evalBoard(c); // positive = White better
-      var text=(scoreW>0?'+':'')+(scoreW/100).toFixed(2);
-      if(c.in_checkmate()) text=(stm==='w'?'-M1':'M1');
-      if(et) et.textContent='Eval: '+text+' · '+(stm==='w'?'White':'Black')+' to move';
 
-      var before=new Chess(c.fen());
-      // Best move for the side to move only
-      var best=pickEngineMove(c, 3);
-      if(best && best.color===stm){
-        // ok
-      }
+  var fen = game.fen();
+  var stm = (fen.split(' ')[1] === 'b') ? 'Black' : 'White';
+  var w = ensureGarboWorker();
+
+  function applyLocalFallback(){
+    try{
+      var c = new Chess(fen);
+      var scoreW = evalBoard(c);
+      var text = (scoreW > 0 ? '+' : '') + (scoreW / 100).toFixed(2);
+      if(et) et.textContent = 'Eval: ' + text + ' · ' + stm + ' to move';
+      var best = pickEngineMove(c, 3);
       if(best){
-        if(bt) bt.textContent='Best ('+(stm==='w'?'White':'Black')+'): '+(best.san|| (best.from+'→'+best.to));
-        engineArrow={from:best.from, to:best.to};
-        var after=new Chess(before.fen());
-        var played=after.move({from:best.from, to:best.to, promotion:best.promotion||'q'});
-        if(played){
-          var note=annotateMoveText(before, played, after);
-          setEngineNote(note||('<span class="text-slate-400">Suggested: '+escapeHtml(played.san)+'</span>'));
-        } else setEngineNote('');
+        if(bt) bt.textContent = 'Best (' + stm + '): ' + (best.san || (best.from + '→' + best.to));
+        engineArrow = { from: best.from, to: best.to };
+        var before = new Chess(fen);
+        var after = new Chess(fen);
+        var played = after.move({ from: best.from, to: best.to, promotion: best.promotion || 'q' });
+        if(played) setEngineNote(annotateMoveText(before, played, after) || '');
       } else {
-        if(bt) bt.textContent='Best: —';
-        engineArrow=null;
-        setEngineNote('<span class="text-slate-500">No legal moves</span>');
+        if(bt) bt.textContent = 'Best: —';
+        engineArrow = null;
       }
       redrawMarks();
       pushEngineBroadcast();
-    }catch(e){
-      if(et) et.textContent='Eval: —';
-      if(bt) bt.textContent='Best: —';
-      setEngineNote('');
+    }catch(e){}
+    engineBusy = false;
+  }
+
+  if(!w){
+    applyLocalFallback();
+    return;
+  }
+
+  var handled = false;
+  var to = setTimeout(function(){
+    if(handled || myGen !== engineGen) return;
+    handled = true;
+    applyLocalFallback();
+  }, 2500);
+
+  w.onmessage = function(ev){
+    if(myGen !== engineGen || !engineOn) return;
+    var d = ev.data || {};
+    if(handled) return;
+    handled = true;
+    clearTimeout(to);
+    if(!d.ok || !d.uci){
+      applyLocalFallback();
+      return;
     }
-    engineBusy=false;
+    var uci = d.uci;
+    var from = uci.substring(0,2), toSq = uci.substring(2,4), promo = uci[4] || 'q';
+    var cp = typeof d.cp === 'number' ? d.cp : 0;
+    var evalText = (cp >= 0 ? '+' : '') + (cp / 100).toFixed(2);
+    if(Math.abs(cp) > 9000) evalText = (cp > 0 ? 'M' : '-M') + '1';
+    if(et) et.textContent = 'Eval: ' + evalText + ' · ' + stm + ' to move · d' + (d.ply || 5);
+
+    var san = d.san || '';
+    if(!san){
+      try{
+        var tmp = new Chess(fen);
+        var m = tmp.move({ from: from, to: toSq, promotion: promo });
+        if(m) san = m.san;
+      }catch(e){}
+    }
+    if(bt) bt.textContent = 'Best (' + stm + '): ' + (san || (from + '→' + toSq));
+    engineArrow = { from: from, to: toSq };
+
+    try{
+      var before = new Chess(fen);
+      var after = new Chess(fen);
+      var played = after.move({ from: from, to: toSq, promotion: promo });
+      var note = played ? annotateMoveText(before, played, after) : '';
+      setEngineNote(note || ('<span class="text-slate-400">Suggested: ' + escapeHtml(san || uci) + '</span>'));
+    }catch(e){
+      setEngineNote('<span class="text-slate-400">Suggested: ' + escapeHtml(san || uci) + '</span>');
+    }
+    redrawMarks();
+    pushEngineBroadcast();
+    engineBusy = false;
     applyEngineUiOn();
-  }, 10);
+  };
+  w.onerror = function(){
+    if(handled) return;
+    handled = true;
+    clearTimeout(to);
+    applyLocalFallback();
+  };
+  try{
+    w.postMessage({ cmd: 'analyze', fen: fen, depth: 5, timeout: 60 });
+  }catch(e){
+    clearTimeout(to);
+    applyLocalFallback();
+  }
 }
 
 

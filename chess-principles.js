@@ -91,8 +91,5 @@ const chessPrinciples = {
 const allPrinciples = Object.values(chessPrinciples).flat();
 
 // Export for use in modules
-if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { chessPrinciples, allPrinciples };
-}
 
-export { chessPrinciples, allPrinciples };
+window.chessPrinciples=chessPrinciples;window.allPrinciples=allPrinciples;
