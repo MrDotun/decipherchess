@@ -191,7 +191,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
             <span id="best-text" class="text-amber-300">Best: —</span>
           </div>
           <div id="engine-note" class="mt-2 text-[11px] text-slate-200 leading-snug bg-black/30 rounded-lg px-2 py-1.5 min-h-[2.5rem]">Annotation will appear here</div>
-          <p class="text-[10px] text-slate-500 mt-1 text-center">Decipher Engine · ~2100 · fast · coach controls</p>
+          <p class="text-[10px] text-slate-500 mt-1 text-center">Decipher Engine · ~2250+ · coach controls</p>
         </div>
       </div>
 
@@ -285,12 +285,2032 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
   </div>
 </div>
 
+<script>
+/* ===== chess-principles (inline) ===== */
+/**
+ * Chess Principles & Heuristics
+ * Collection of positional and tactical guidelines
+ * for evaluation, annotation, and teaching.
+ */
 
-<script src="chess-principles.js"></script>
-<script src="motives-global.js"></script>
-<script src="positional-global.js"></script>
-<script src="threats-global.js"></script>
+const chessPrinciples = {
 
+  // ========== Piece Improvement ==========
+  pieceImprovement: [
+    {
+      id: 1,
+      rule: "If a bishop, rook or knight moves to a new square where it controls more squares (not counting the squares protected by a pawn) we say we improve the knight or piece. If it attacks a bigger piece, we improve with tempo."
+    }
+  ],
+
+  // ========== Pawn Structures ==========
+  pawnStructures: [
+    {
+      id: 2,
+      rule: "If a pawn has no opposing pawns on its file or adjacent files, it is a passed pawn. If that pawn has a neighboring pawn, it is a strong passed pawn, especially when it is about leaving the 4th rank."
+    },
+    {
+      id: 3,
+      rule: "If a side has a d-pawn with no adjacent pawns on e or c, it is an isolated queen's pawn. We have to be careful with that structure, avoiding trading pieces as its weakness becomes pronounced with more trades."
+    }
+  ],
+
+  // ========== Protection & Defense ==========
+  protection: [
+    {
+      id: 4,
+      rule: "A piece doesn't really protect another piece that is protected by a second piece, except there is more than one attacker."
+    },
+    {
+      id: 8,
+      rule: "We put pressure on pieces that aren't protected by a pawn."
+    }
+  ],
+
+  // ========== King Safety & Attacks ==========
+  kingSafety: [
+    {
+      id: 5,
+      rule: "When two or more pieces point to a square that is immediately surrounding the king, the king is in slight danger — it's a likely attack."
+    },
+    {
+      id: 6,
+      rule: "If there are about 3 pieces pointing at the immediate squares surrounding the king, it's a strong attack on the king with mating threats."
+    }
+  ],
+
+  // ========== Rook Coordination ==========
+  rookCoordination: [
+    {
+      id: 7,
+      rule: "You only connect rooks when there is absolutely nothing between the two rooks after the piece has moved."
+    },
+    {
+      id: 9,
+      rule: "A rook doesn't really control the 1st–6th ranks. It only controls the 7th and 8th ranks."
+    }
+  ],
+
+  // ========== Bishop Pair ==========
+  bishopPair: [
+    {
+      id: 10,
+      rule: "If we have two bishops and our opponent does not, and neither of the bishops can be exchanged or captured on their next move, we have the bishop pair."
+    }
+  ],
+
+  // ========== Knight Maneuvering ==========
+  knightManeuvering: [
+    {
+      id: 11,
+      rule: "If we move our knight to d2, e2, e7 or d5 we are likely to maneuver the knight to a better square soon."
+    }
+  ],
+
+  // ========== Endgame Principles ==========
+  endgame: [
+    {
+      id: 12,
+      rule: "When the pieces are few or when there are no queens, and our king has not castled, it is better for the endgame."
+    }
+  ]
+};
+
+// Flattened list for easy iteration / export
+const allPrinciples = Object.values(chessPrinciples).flat();
+
+// Export for use in modules
+
+window.chessPrinciples=chessPrinciples;window.allPrinciples=allPrinciples;
+
+</script>
+<script>
+/* ===== motives-global (inline) ===== */
+/**
+ * motives-global.js
+ * Move-motive detector for GM-style annotation guidance.
+ *
+ * Identifies concrete reasons behind a move (pawn / knight / bishop / rook / queen)
+ * so the AI receives accurate guidance instead of inventing shallow ideas.
+ *
+ * Designed for chess.js 0.10.3 (no board.attacks()).
+ * Exposes: window.analyzeMoveMotives, window.formatMotivesForPrompt
+ *
+ * Usage (inside buildPromptForIndices):
+ *   const motives = analyzeMoveMotives(gameBefore, moveVerbose, gameAfter, weSide);
+ *   if (motives.summary) lineOutput += `\nMOTIVES: ${motives.summary}`;
+ */
+
+(function (global) {
+    'use strict';
+
+    const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+    const PIECE_NAMES  = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+
+    const CENTRAL_SQUARES     = new Set(['d4','e4','d5','e5','c4','c5','f4','f5']);
+    const GOOD_KNIGHT_SQUARES = new Set(['c3','f3','c6','f6','d4','e4','d5','e5','b5','g5','b4','g4']);
+    const GOOD_BISHOP_SQUARES = new Set(['c4','f4','b5','g5','c5','f5','b4','g4','a3','h3','a6','h6']);
+    const BACK_RANK           = { w: '1', b: '8' };
+
+    // ─────────────────────────────────────────────────────────────
+    // Public API
+    // ─────────────────────────────────────────────────────────────
+
+    /**
+     * Main entry. Call with position BEFORE the move, the verbose move object,
+     * and the position AFTER the move.
+     *
+     * @param {Chess} gameBefore  - chess.js instance before the move
+     * @param {object} move       - verbose move {from,to,piece,color,san,captured?,flags?,promotion?}
+     * @param {Chess} gameAfter   - chess.js instance after the move
+     * @param {string} weSide     - 'White' or 'Black' (our repertoire side)
+     * @returns {MotivesResult}
+     */
+    function analyzeMoveMotives(gameBefore, move, gameAfter, weSide) {
+        if (!gameBefore || !move || !gameAfter) {
+            return emptyResult();
+        }
+
+        const us   = move.color;                 // 'w' | 'b'
+        const them = us === 'w' ? 'b' : 'w';
+        const isOurMove = (weSide === 'White' && us === 'w') || (weSide === 'Black' && us === 'b');
+
+        const result = emptyResult();
+        result.piece     = move.piece;
+        result.san       = move.san;
+        result.color     = us;
+        result.isOurMove = isOurMove;
+
+        // ── Piece-specific reasons ──────────────────────────────
+        switch (move.piece) {
+            case 'p': collectPawnReasons(gameBefore, move, gameAfter, result); break;
+            case 'n': collectKnightReasons(gameBefore, move, gameAfter, result); break;
+            case 'b': collectBishopReasons(gameBefore, move, gameAfter, result); break;
+            case 'r': collectRookReasons(gameBefore, move, gameAfter, result); break;
+            case 'q': collectQueenReasons(gameBefore, move, gameAfter, result); break;
+            case 'k': collectKingReasons(gameBefore, move, gameAfter, result); break;
+        }
+
+        // ── Shared tactical / positional tags ───────────────────
+        addSharedTags(gameBefore, move, gameAfter, result);
+
+        // ── Positional snapshot (after the move) ────────────────
+        result.positional = evaluatePosition(gameAfter, us);
+
+        // ── Human-readable summary for the AI prompt ────────────
+        result.summary = buildSummary(result);
+
+        return result;
+    }
+
+    /**
+     * Compact one-line string ready for the AI prompt.
+     * Example: "gains space; opens the c-file; develops with tempo on the bishop"
+     */
+    function formatMotivesForPrompt(motives) {
+        if (!motives || !motives.summary) return '';
+        return motives.summary;
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Pawn reasons
+    // ─────────────────────────────────────────────────────────────
+
+    function collectPawnReasons(before, move, after, out) {
+        const reasons = out.reasons;
+
+        // 1. Gain space
+        if (isSpaceGainingPawn(before, move)) {
+            reasons.push('gains space');
+        }
+
+        // 2. Open file(s) for our pieces
+        const openedFiles = filesOpenedByPawnMove(before, move);
+        if (openedFiles.length) {
+            reasons.push('opens the ' + openedFiles.join(' and ') + ' file' + (openedFiles.length > 1 ? 's' : '') + ' for our pieces');
+        }
+
+        // 3. Open a diagonal
+        const openedDiags = diagonalsOpenedByPawnMove(before, move);
+        if (openedDiags.length) {
+            reasons.push('opens the diagonal for our ' + openedDiags.join('/'));
+        }
+
+        // 4. Threaten to attack a piece (or prepare an attack)
+        const attackThreat = pawnThreatensPiece(before, move, after);
+        if (attackThreat) {
+            reasons.push(attackThreat);
+        }
+
+        // 5. Pushing a passed pawn
+        if (isPassedPawnPush(before, move, after)) {
+            reasons.push('pushes a passed pawn');
+        }
+
+        // 6. Interposes / blocks a check or attack
+        if (move.flags && move.flags.includes('c') === false) {
+            // Check if the move blocked a discovered check or ray
+            if (blocksCheckOrAttack(before, move, after)) {
+                reasons.push('interposes / blocks the check or attack');
+            }
+        }
+
+        // 7. Attacks a square (especially a key central or outpost square)
+        const attackedSq = importantSquareAttackedByPawn(after, move);
+        if (attackedSq) {
+            reasons.push('attacks the ' + attackedSq + ' square');
+        }
+
+        // 8. Reinforces / solidifies a piece or square
+        const reinforce = pawnReinforces(before, move, after);
+        if (reinforce) {
+            reasons.push(reinforce);
+        }
+
+        // Prophylaxis / preparing development (e2-e3, a3, h3, a6, h6…)
+        if (isProphylacticPawn(before, move)) {
+            reasons.push(prophylaxisLabel(move));
+        }
+
+        // Early e3/d3 preparing development
+        if (isEarlyDevelopmentPrep(before, move)) {
+            reasons.push('prepares development of the bishop / queen');
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Knight reasons
+    // ─────────────────────────────────────────────────────────────
+
+    function collectKnightReasons(before, move, after, out) {
+        const reasons = out.reasons;
+
+        // Development with tempo
+        if (isDevelopment(before, move) && createsTempo(before, move, after)) {
+            reasons.push('develops with tempo');
+        } else if (isDevelopment(before, move)) {
+            reasons.push('develops the knight');
+        }
+
+        // Threatens to win the bishop pair (NxB when we still have two bishops)
+        if (threatensBishopPair(before, move, after)) {
+            reasons.push('threatens to win the bishop pair');
+        }
+
+        // Threatens a fork
+        const fork = threatensFork(before, move, after);
+        if (fork) {
+            reasons.push(fork);
+        }
+
+        // Attacks a piece / square
+        const attack = pieceAttacksSomething(before, move, after);
+        if (attack) {
+            reasons.push(attack);
+        }
+
+        // Protects a piece
+        const protect = protectsPiece(before, move, after);
+        if (protect) {
+            reasons.push(protect);
+        }
+
+        // Outpost / improvement
+        if (GOOD_KNIGHT_SQUARES.has(move.to) && !isDevelopment(before, move)) {
+            reasons.push('improves the knight toward a strong square');
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Bishop reasons
+    // ─────────────────────────────────────────────────────────────
+
+    function collectBishopReasons(before, move, after, out) {
+        const reasons = out.reasons;
+
+        // Puts pressure on a piece / pawn (not merely a square defended only by a pawn)
+        const pressure = putsPressureOn(before, move, after);
+        if (pressure) {
+            reasons.push(pressure);
+        }
+
+        // Develops with tempo
+        if (isDevelopment(before, move) && createsTempo(before, move, after)) {
+            reasons.push('develops with tempo');
+        } else if (isDevelopment(before, move)) {
+            reasons.push('develops the bishop');
+        }
+
+        // Breaks a pin
+        if (breaksPin(before, move, after)) {
+            reasons.push('breaks the pin');
+        }
+
+        // Solidifies a piece or square
+        const solid = protectsPiece(before, move, after);
+        if (solid) {
+            reasons.push(solid);
+        }
+
+        // Controls a long / important diagonal
+        if (controlsLongDiagonal(after, move)) {
+            reasons.push('controls the long diagonal');
+        }
+
+        // Threatens material (Bx…)
+        if (move.captured) {
+            reasons.push('wins material with ' + move.san);
+        } else {
+            const threatCap = threatensCapture(before, move, after);
+            if (threatCap) reasons.push(threatCap);
+        }
+
+        // Clears a square / file / rank for another piece
+        const clear = clearsPath(before, move, after);
+        if (clear) {
+            reasons.push(clear);
+        }
+
+        // Locks / traps / restricts a piece
+        const restrict = restrictsEnemyPiece(before, move, after);
+        if (restrict) {
+            reasons.push(restrict);
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Rook reasons
+    // ─────────────────────────────────────────────────────────────
+
+    function collectRookReasons(before, move, after, out) {
+        const reasons = out.reasons;
+
+        // Occupies open or half-open file
+        const fileType = fileOpenness(after, move.to[0], move.color);
+        if (fileType === 'open') {
+            reasons.push('occupies the open ' + move.to[0] + '-file');
+        } else if (fileType === 'half-open') {
+            reasons.push('occupies the half-open ' + move.to[0] + '-file');
+        }
+
+        // Attacks a piece
+        const attack = pieceAttacksSomething(before, move, after);
+        if (attack) {
+            reasons.push(attack);
+        }
+
+        // Puts pressure on a weak pawn / piece
+        const pressure = putsPressureOn(before, move, after);
+        if (pressure) {
+            reasons.push(pressure);
+        }
+
+        // Preparing a threat (doubling, lift, etc.)
+        if (isRookLiftOrDouble(before, move, after)) {
+            reasons.push('prepares a rook lift / doubling');
+        }
+
+        // Protects
+        const protect = protectsPiece(before, move, after);
+        if (protect) {
+            reasons.push(protect);
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Queen reasons (combines rook + bishop ideas)
+    // ─────────────────────────────────────────────────────────────
+
+    function collectQueenReasons(before, move, after, out) {
+        const reasons = out.reasons;
+
+        // Pressure
+        const pressure = putsPressureOn(before, move, after);
+        if (pressure) {
+            reasons.push(pressure);
+        }
+
+        // Attacks
+        const attack = pieceAttacksSomething(before, move, after);
+        if (attack) {
+            reasons.push(attack);
+        }
+
+        // Development / centralisation
+        if (isDevelopment(before, move)) {
+            reasons.push('develops the queen');
+        }
+
+        // Threatens material
+        if (move.captured) {
+            reasons.push('wins material');
+        } else {
+            const threatCap = threatensCapture(before, move, after);
+            if (threatCap) reasons.push(threatCap);
+        }
+
+        // Protects
+        const protect = protectsPiece(before, move, after);
+        if (protect) {
+            reasons.push(protect);
+        }
+
+        // Queen trap / misplacement risk (deep in enemy territory, surrounded)
+        if (isQueenDangerouslyPlaced(after, move)) {
+            reasons.push('WARNING: the queen is deep in enemy territory and may become trapped or misplaced');
+            out.warnings.push('queen may be trapped / misplaced');
+        }
+
+        // Open file occupation
+        const fileType = fileOpenness(after, move.to[0], move.color);
+        if (fileType === 'open') {
+            reasons.push('takes the open ' + move.to[0] + '-file');
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // King reasons (castling mainly)
+    // ─────────────────────────────────────────────────────────────
+
+    function collectKingReasons(before, move, after, out) {
+        if (move.flags && (move.flags.includes('k') || move.flags.includes('q'))) {
+            out.reasons.push(move.flags.includes('k') ? 'castles kingside' : 'castles queenside');
+            out.reasons.push('improves king safety and connects the rooks');
+        } else if (isKingFleeing(before, move, after)) {
+            out.reasons.push('moves the king out of danger');
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Shared tags (tempo, pin-break, check, capture, etc.)
+    // ─────────────────────────────────────────────────────────────
+
+    function addSharedTags(before, move, after, out) {
+        // Check
+        if (after.in_check()) {
+            out.tags.push('check');
+            if (!out.reasons.some(r => r.includes('check'))) {
+                out.reasons.push('gives check');
+            }
+        }
+
+        // Capture
+        if (move.captured) {
+            out.tags.push('capture');
+            if (isSacrifice(move)) {
+                out.tags.push('sacrifice');
+                out.reasons.push('sacrifices material');
+            }
+        }
+
+        // Castling already handled in king section
+        if (move.promotion) {
+            out.tags.push('promotion');
+            out.reasons.push('promotes');
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Positional evaluation features (after the move)
+    // ─────────────────────────────────────────────────────────────
+
+    function evaluatePosition(game, us) {
+        const them = us === 'w' ? 'b' : 'w';
+        const board = game.board(); // 8x8 array of {type,color} or null
+
+        let ourDev = 0, theirDev = 0;
+        let ourBishops = 0, theirBishops = 0;
+        let ourSpace = 0, theirSpace = 0;
+        let ourCentralPawns = 0, theirCentralPawns = 0;
+        let isolated = [], doubled = [];
+
+        const files = 'abcdefgh';
+        const pawnFiles = { w: {}, b: {} };
+
+        for (let r = 0; r < 8; r++) {
+            for (let f = 0; f < 8; f++) {
+                const p = board[r][f];
+                if (!p) continue;
+                const sq = files[f] + (8 - r);
+                const rank = 8 - r;
+
+                // Development: non-pawn pieces that have left the back rank
+                if (p.type !== 'p' && p.type !== 'k') {
+                    const back = BACK_RANK[p.color];
+                    if (String(rank) !== back) {
+                        if (p.color === us) ourDev++;
+                        else theirDev++;
+                    }
+                }
+
+                // Bishop pair
+                if (p.type === 'b') {
+                    if (p.color === us) ourBishops++;
+                    else theirBishops++;
+                }
+
+                // Space & centre (pawns on 4th/5th rank)
+                if (p.type === 'p') {
+                    const isAdvanced = (p.color === 'w' && rank >= 4) || (p.color === 'b' && rank <= 5);
+                    if (isAdvanced) {
+                        if (p.color === us) ourSpace++;
+                        else theirSpace++;
+                    }
+                    if (CENTRAL_SQUARES.has(sq)) {
+                        if (p.color === us) ourCentralPawns++;
+                        else theirCentralPawns++;
+                    }
+                    // Track files for structure
+                    const file = files[f];
+                    if (!pawnFiles[p.color][file]) pawnFiles[p.color][file] = [];
+                    pawnFiles[p.color][file].push(rank);
+                }
+            }
+        }
+
+        // Isolated / doubled for us
+        for (const file of files) {
+            const ranks = pawnFiles[us][file] || [];
+            if (ranks.length >= 2) doubled.push(file);
+            if (ranks.length === 1) {
+                const left  = String.fromCharCode(file.charCodeAt(0) - 1);
+                const right = String.fromCharCode(file.charCodeAt(0) + 1);
+                const hasNeighbour = (pawnFiles[us][left] && pawnFiles[us][left].length) ||
+                                     (pawnFiles[us][right] && pawnFiles[us][right].length);
+                if (!hasNeighbour) isolated.push(file);
+            }
+        }
+
+        // King safety (very rough: number of friendly pawns in front of king)
+        const kingSq = findKing(game, us);
+        let kingCover = 0;
+        if (kingSq) {
+            const kf = kingSq[0];
+            const kr = parseInt(kingSq[1], 10);
+            const dirs = us === 'w' ? [1, 2] : [-1, -2];
+            for (const d of dirs) {
+                for (const df of [-1, 0, 1]) {
+                    const f = String.fromCharCode(kf.charCodeAt(0) + df);
+                    const r = kr + d;
+                    if (f >= 'a' && f <= 'h' && r >= 1 && r <= 8) {
+                        const piece = game.get(f + r);
+                        if (piece && piece.type === 'p' && piece.color === us) kingCover++;
+                    }
+                }
+            }
+        }
+
+        // Pawn majorities: queenside (a–c) and kingside (f–h)
+        function countWing(color, filesList) {
+            let n = 0;
+            for (const f of filesList) {
+                n += (pawnFiles[color][f] || []).length;
+            }
+            return n;
+        }
+        const qsFiles = ['a','b','c'];
+        const ksFiles = ['f','g','h'];
+        const ourQS = countWing(us, qsFiles), theirQS = countWing(them, qsFiles);
+        const ourKS = countWing(us, ksFiles), theirKS = countWing(them, ksFiles);
+        let majority = null;
+        if (ourQS >= 3 && ourQS > theirQS) majority = 'queenside (' + ourQS + ' vs ' + theirQS + ')';
+        else if (ourKS >= 3 && ourKS > theirKS) majority = 'kingside (' + ourKS + ' vs ' + theirKS + ')';
+        else if (theirQS >= 3 && theirQS > ourQS) majority = null; // note via warning later
+        // Opponent majority note
+        let oppMajority = null;
+        if (theirQS >= 3 && theirQS > ourQS) oppMajority = 'queenside (' + theirQS + ' vs ' + ourQS + ')';
+        else if (theirKS >= 3 && theirKS > ourKS) oppMajority = 'kingside (' + theirKS + ' vs ' + ourKS + ')';
+
+        return {
+            betterDevelopment: ourDev > theirDev,
+            ourDevelopment: ourDev,
+            theirDevelopment: theirDev,
+            hasBishopPair: ourBishops === 2 && theirBishops < 2,
+            spaceAdvantage: ourSpace > theirSpace + 1,
+            strongCentre: ourCentralPawns >= 2,
+            isolatedPawns: isolated,
+            doubledPawns: doubled,
+            kingCoverPawns: kingCover,
+            kingSafetyConcern: kingCover <= 1,
+            pawnMajority: majority,
+            opponentMajority: oppMajority
+        };
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Helper detectors
+    // ─────────────────────────────────────────────────────────────
+
+    function emptyResult() {
+        return {
+            piece: null, san: '', color: null, isOurMove: false,
+            reasons: [], tags: [], warnings: [],
+            positional: null, summary: ''
+        };
+    }
+
+    function isDevelopment(before, move) {
+        if (!['n', 'b', 'q', 'r'].includes(move.piece)) return false;
+        const fromRank = move.from[1];
+        const back = BACK_RANK[move.color];
+        return fromRank === back;
+    }
+
+    function createsTempo(before, move, after) {
+        // After the move, does the opponent have to address a threat
+        // (check, hanging piece, or high-value capture)?
+        if (after.in_check()) return true;
+
+        // Does the moved piece now attack an unprotected or higher-value piece?
+        const attacks = getCapturesAvailable(after, move.color);
+        for (const cap of attacks) {
+            if (cap.from !== move.to) continue; // only cares about the piece we just moved
+            const targetVal = PIECE_VALUES[cap.captured] || 0;
+            const ourVal    = PIECE_VALUES[move.piece] || 0;
+            if (targetVal > ourVal) return true;          // attacks higher value
+            if (!isDefendedByOpponent(after, cap.to, move.color)) return true; // hanging
+        }
+        return false;
+    }
+
+    function threatensBishopPair(before, move, after) {
+        // Knight move that can capture a bishop next, and we still have two bishops
+        if (move.piece !== 'n') return false;
+        const ourBishops = countPiece(before, 'b', move.color);
+        if (ourBishops < 2) return false;
+
+        // After the move, can this knight capture a bishop?
+        const captures = getCapturesAvailable(after, move.color);
+        return captures.some(c => c.from === move.to && c.captured === 'b');
+    }
+
+    function threatensFork(before, move, after) {
+        if (move.piece !== 'n' && move.piece !== 'q' && move.piece !== 'b') return null;
+        // After the move, count valuable enemy pieces attacked by the moved piece
+        const captures = getCapturesAvailable(after, move.color)
+            .filter(c => c.from === move.to && PIECE_VALUES[c.captured] >= 3);
+        if (captures.length >= 2) {
+            const names = captures.map(c => PIECE_NAMES[c.captured] || c.captured);
+            return 'threatens a fork on ' + names.join(' and ');
+        }
+        // Also check + attack pattern
+        if (after.in_check() && captures.length >= 1) {
+            return 'threatens a fork (check + attack)';
+        }
+        return null;
+    }
+
+    function pieceAttacksSomething(before, move, after) {
+        const captures = getCapturesAvailable(after, move.color)
+            .filter(c => c.from === move.to);
+        if (!captures.length) return null;
+        const opp = move.color === 'w' ? 'b' : 'w';
+        // Filter out pawns that are solidly defended by another pawn (not real pressure)
+        const meaningful = captures.filter(cap => {
+            if (cap.captured !== 'p') return true;
+            // Pawn only "attacked" if hanging or not solely pawn-defended
+            if (typeof isOnlyPawnDefended === 'function' && isOnlyPawnDefended(after, cap.to, opp)) {
+                return false;
+            }
+            return true;
+        });
+        if (!meaningful.length) return null;
+        // Prefer highest value, then weak/hanging
+        meaningful.sort((a, b) => (PIECE_VALUES[b.captured] || 0) - (PIECE_VALUES[a.captured] || 0));
+        const best = meaningful[0];
+        return 'attacks the ' + (PIECE_NAMES[best.captured] || best.captured) + ' on ' + best.to;
+    }
+
+    function putsPressureOn(before, move, after) {
+        // Real pressure: enemy piece/pawn that is hanging or not only pawn-defended
+        const captures = getCapturesAvailable(after, move.color)
+            .filter(c => c.from === move.to);
+        const opp = move.color === 'w' ? 'b' : 'w';
+        for (const cap of captures) {
+            const target = after.get(cap.to);
+            if (!target) continue;
+            // Never claim pressure on a pawn solidly guarded only by another pawn
+            if (target.type === 'p' && isOnlyPawnDefended(after, cap.to, opp)) {
+                continue;
+            }
+            if (isOnlyPawnDefended(after, cap.to, opp) && target.type !== 'p') {
+                // Piece only defended by pawns can still be real pressure
+                return 'puts pressure on the ' + (PIECE_NAMES[target.type] || target.type) + ' on ' + cap.to;
+            }
+            if (!isOnlyPawnDefended(after, cap.to, opp)) {
+                return 'puts pressure on the ' + (PIECE_NAMES[target.type] || target.type) + ' on ' + cap.to;
+            }
+        }
+        return null;
+    }
+
+    function protectsPiece(before, move, after) {
+        // Does the moved piece now defend one of our pieces that was under attack?
+        // Approximate: look for our pieces that opponent could capture before,
+        // and that are no longer capturable (or more heavily defended) after.
+        // Lightweight version: if the move is not a capture and lands next to our hanging piece.
+        const ourPieces = allOurPieces(after, move.color);
+        for (const sq of ourPieces) {
+            if (sq === move.to) continue;
+            // Check if opponent can capture it
+            const oppCaptures = getCapturesAvailable(after, move.color === 'w' ? 'b' : 'w')
+                .filter(c => c.to === sq);
+            if (oppCaptures.length === 0) continue;
+            // Check whether our newly moved piece can recapture on that square
+            const ourRecap = getCapturesAvailable(after, move.color)
+                .some(c => c.from === move.to && c.to === sq);
+            if (ourRecap) {
+                const piece = after.get(sq);
+                return 'protects the ' + (PIECE_NAMES[piece.type] || piece.type) + ' on ' + sq;
+            }
+        }
+        return null;
+    }
+
+    function breaksPin(before, move, after) {
+        // Classic case: knight on f3, queen on d1, enemy bishop on the diagonal → Be2 breaks the pin
+        // Heuristic: a piece moved from a square that was between our king/queen and an enemy slider
+        if (!['b', 'n', 'q', 'r'].includes(move.piece)) return false;
+
+        // Check if before the move our king or queen was on the same ray as an enemy bishop/rook/queen
+        // and the from-square was on that ray.
+        const kingSq = findKing(before, move.color);
+        const queenSq = findQueen(before, move.color);
+        const targets = [kingSq, queenSq].filter(Boolean);
+
+        for (const target of targets) {
+            if (!target) continue;
+            // See if from-square is between an enemy slider and the target
+            const enemySliders = allEnemySliders(before, move.color);
+            for (const slider of enemySliders) {
+                if (isOnSameRay(slider.sq, target, move.from) && isBetween(slider.sq, target, move.from)) {
+                    // After the move the piece is no longer on that ray → pin broken
+                    if (!isOnSameRay(slider.sq, target, move.to)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    function controlsLongDiagonal(after, move) {
+        if (move.piece !== 'b' && move.piece !== 'q') return false;
+        const file = move.to.charCodeAt(0) - 97;
+        const rank = parseInt(move.to[1], 10) - 1;
+        // a1-h8 or h1-a8
+        return (file === rank) || (file + rank === 7);
+    }
+
+    function threatensCapture(before, move, after) {
+        const captures = getCapturesAvailable(after, move.color)
+            .filter(c => c.from === move.to && PIECE_VALUES[c.captured] >= 3);
+        if (!captures.length) return null;
+        captures.sort((a, b) => (PIECE_VALUES[b.captured] || 0) - (PIECE_VALUES[a.captured] || 0));
+        const best = captures[0];
+        return 'threatens to win the ' + (PIECE_NAMES[best.captured] || best.captured) + ' on ' + best.to;
+    }
+
+    function clearsPath(before, move, after) {
+        // Did moving this piece open a line for a rook / queen / bishop behind it?
+        // Simple heuristic: if a friendly rook/queen is on the same file/rank/diagonal
+        // and the from-square was between them and an open direction.
+        const friendly = allOurPieces(before, move.color)
+            .map(sq => ({ sq, p: before.get(sq) }))
+            .filter(x => x.p && (x.p.type === 'r' || x.p.type === 'q' || x.p.type === 'b'));
+
+        for (const f of friendly) {
+            if (f.sq === move.from) continue;
+            if (isOnSameRay(f.sq, move.from, move.from) && isBetween(f.sq, someFarSquare(f.sq, move.from), move.from)) {
+                return 'clears the path for the ' + (PIECE_NAMES[f.p.type] || f.p.type);
+            }
+        }
+        return null;
+    }
+
+    function restrictsEnemyPiece(before, move, after) {
+        // After the move, does an enemy piece have significantly fewer legal moves?
+        // Too expensive to compute fully; skip heavy version.
+        return null;
+    }
+
+    function isQueenDangerouslyPlaced(after, move) {
+        if (move.piece !== 'q') return false;
+        const rank = parseInt(move.to[1], 10);
+        const isDeep = (move.color === 'w' && rank >= 6) || (move.color === 'b' && rank <= 3);
+        if (!isDeep) return false;
+
+        // Count enemy pieces attacking the queen's square or adjacent
+        const opp = move.color === 'w' ? 'b' : 'w';
+        const attackers = getCapturesAvailable(after, opp).filter(c => c.to === move.to);
+        // Also count nearby enemy pieces
+        let nearby = 0;
+        const files = 'abcdefgh';
+        const fIdx = move.to.charCodeAt(0) - 97;
+        const r = rank;
+        for (let df = -2; df <= 2; df++) {
+            for (let dr = -2; dr <= 2; dr++) {
+                if (df === 0 && dr === 0) continue;
+                const nf = files[fIdx + df];
+                const nr = r + dr;
+                if (!nf || nr < 1 || nr > 8) continue;
+                const p = after.get(nf + nr);
+                if (p && p.color === opp) nearby++;
+            }
+        }
+        return attackers.length >= 1 && nearby >= 3;
+    }
+
+    function isSpaceGainingPawn(before, move) {
+        if (move.piece !== 'p') return false;
+        const fromRank = parseInt(move.from[1], 10);
+        const toRank   = parseInt(move.to[1], 10);
+        const advance  = move.color === 'w' ? (toRank - fromRank) : (fromRank - toRank);
+        // Typical space: d4, e4, c4, f4, b4, g4, a4, h4 and further
+        if (advance < 1) return false;
+        if (CENTRAL_SQUARES.has(move.to)) return true;
+        // Side-space: b4/b5, g4/g5, a4/a5, h4/h5
+        const sideFiles = new Set(['a','b','g','h']);
+        if (sideFiles.has(move.to[0]) && ((move.color === 'w' && toRank >= 4) || (move.color === 'b' && toRank <= 5))) {
+            return true;
+        }
+        return false;
+    }
+
+    function filesOpenedByPawnMove(before, move) {
+        // A pawn move can open the file it leaves (if no other pawn remains)
+        const file = move.from[0];
+        const stillHasPawn = hasFriendlyPawnOnFile(before, file, move.color, move.from);
+        if (!stillHasPawn) return [file];
+        return [];
+    }
+
+    function diagonalsOpenedByPawnMove(before, move) {
+        // Very approximate: if the pawn left a diagonal that a friendly bishop sits on
+        const opened = [];
+        const ourBishops = allOurPieces(before, move.color)
+            .filter(sq => {
+                const p = before.get(sq);
+                return p && p.type === 'b';
+            });
+        for (const bsq of ourBishops) {
+            if (isOnSameDiagonal(bsq, move.from) && isBetween(bsq, someFarSquare(bsq, move.from), move.from)) {
+                opened.push('bishop');
+                break;
+            }
+        }
+        return opened;
+    }
+
+    function pawnThreatensPiece(before, move, after) {
+        const captures = getCapturesAvailable(after, move.color)
+            .filter(c => c.from === move.to && c.piece === 'p');
+        if (!captures.length) return null;
+        const best = captures.sort((a, b) => (PIECE_VALUES[b.captured] || 0) - (PIECE_VALUES[a.captured] || 0))[0];
+        return 'threatens the ' + (PIECE_NAMES[best.captured] || best.captured) + ' on ' + best.to;
+    }
+
+    function isPassedPawnPush(before, move, after) {
+        if (move.piece !== 'p') return false;
+        // No enemy pawns on the same or adjacent files ahead of this pawn
+        const file = move.to[0];
+        const rank = parseInt(move.to[1], 10);
+        const opp  = move.color === 'w' ? 'b' : 'w';
+        const files = [file];
+        if (file > 'a') files.push(String.fromCharCode(file.charCodeAt(0) - 1));
+        if (file < 'h') files.push(String.fromCharCode(file.charCodeAt(0) + 1));
+
+        for (const f of files) {
+            for (let r = 1; r <= 8; r++) {
+                if (move.color === 'w' && r <= rank) continue;
+                if (move.color === 'b' && r >= rank) continue;
+                const p = after.get(f + r);
+                if (p && p.type === 'p' && p.color === opp) return false;
+            }
+        }
+        return true;
+    }
+
+    function blocksCheckOrAttack(before, move, after) {
+        // If we were in check before and not after, the move blocked or captured the checker
+        if (before.in_check() && !after.in_check()) return true;
+        return false;
+    }
+
+    function importantSquareAttackedByPawn(after, move) {
+        if (move.piece !== 'p') return null;
+        // Does the pawn now attack a central square or an outpost?
+        const attacks = pawnAttackSquares(move.to, move.color);
+        for (const sq of attacks) {
+            if (CENTRAL_SQUARES.has(sq)) return sq;
+        }
+        return null;
+    }
+
+    function pawnReinforces(before, move, after) {
+        // Defends one of our pieces
+        const protect = protectsPiece(before, move, after);
+        if (protect) return protect.replace('protects', 'reinforces');
+        return null;
+    }
+
+    function isProphylacticPawn(before, move) {
+        // a3, h3, a6, h6, g3, b3 etc. early or to stop pins / Nh5 ideas
+        const san = move.san.replace(/[+#]/g, '');
+        const prophylaxis = new Set(['a3','h3','a6','h6','g3','b3','g6','b6']);
+        return prophylaxis.has(san);
+    }
+
+    function prophylaxisLabel(move) {
+        const san = move.san.replace(/[+#]/g, '');
+        if (san === 'h3' || san === 'a3' || san === 'h6' || san === 'a6') {
+            return 'prophylaxis — prevents a pin / stops Nh5-xf4 ideas and keeps the bishop pair options';
+        }
+        return 'prophylactic pawn move';
+    }
+
+    function isEarlyDevelopmentPrep(before, move) {
+        // e3 / d3 in the opening (few pieces developed)
+        const san = move.san.replace(/[+#]/g, '');
+        if (san !== 'e3' && san !== 'd3' && san !== 'e6' && san !== 'd6') return false;
+        const historyLen = before.history().length;
+        return historyLen < 12;
+    }
+
+    function fileOpenness(game, file, color) {
+        let ourPawns = 0, theirPawns = 0;
+        const opp = color === 'w' ? 'b' : 'w';
+        for (let r = 1; r <= 8; r++) {
+            const p = game.get(file + r);
+            if (p && p.type === 'p') {
+                if (p.color === color) ourPawns++;
+                else theirPawns++;
+            }
+        }
+        if (ourPawns === 0 && theirPawns === 0) return 'open';
+        if (ourPawns === 0 && theirPawns > 0) return 'half-open';
+        return 'closed';
+    }
+
+    function isRookLiftOrDouble(before, move, after) {
+        // Rook moves to the 3rd/4th rank (lift) or onto a file already occupied by our rook
+        if (move.piece !== 'r') return false;
+        const rank = parseInt(move.to[1], 10);
+        if ((move.color === 'w' && (rank === 3 || rank === 4)) ||
+            (move.color === 'b' && (rank === 6 || rank === 5))) {
+            return true;
+        }
+        // Doubling: another of our rooks already on this file
+        const file = move.to[0];
+        for (let r = 1; r <= 8; r++) {
+            const sq = file + r;
+            if (sq === move.to) continue;
+            const p = after.get(sq);
+            if (p && p.type === 'r' && p.color === move.color) return true;
+        }
+        return false;
+    }
+
+    function isKingFleeing(before, move, after) {
+        return before.in_check() && !after.in_check();
+    }
+
+    function isSacrifice(move) {
+        if (!move.captured) return false;
+        return (PIECE_VALUES[move.piece] || 0) > (PIECE_VALUES[move.captured] || 0);
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Low-level board helpers (chess.js 0.10.3 compatible)
+    // ─────────────────────────────────────────────────────────────
+
+    function getCapturesAvailable(game, color) {
+        // Temporarily ensure it is that side's turn
+        const fen = game.fen();
+        const parts = fen.split(' ');
+        const stm = parts[1];
+        let temp = game;
+        let created = false;
+        if (stm !== color) {
+            // Flip side to move
+            parts[1] = color;
+            // Clear en-passant for safety
+            parts[3] = '-';
+            temp = new Chess(parts.join(' '));
+            created = true;
+        }
+        const moves = temp.moves({ verbose: true }).filter(m => m.captured);
+        return moves;
+    }
+
+    function isDefendedByOpponent(game, sq, ourColor) {
+        const opp = ourColor === 'w' ? 'b' : 'w';
+        const caps = getCapturesAvailable(game, opp);
+        return caps.some(c => c.to === sq);
+    }
+
+    function isOnlyPawnDefended(game, sq, defenderColor) {
+        const caps = getCapturesAvailable(game, defenderColor)
+            .filter(c => c.to === sq);
+        if (!caps.length) return false;
+        return caps.every(c => c.piece === 'p');
+    }
+
+    function allOurPieces(game, color) {
+        const sqs = [];
+        const files = 'abcdefgh';
+        for (let f = 0; f < 8; f++) {
+            for (let r = 1; r <= 8; r++) {
+                const sq = files[f] + r;
+                const p = game.get(sq);
+                if (p && p.color === color) sqs.push(sq);
+            }
+        }
+        return sqs;
+    }
+
+    function allEnemySliders(game, ourColor) {
+        const opp = ourColor === 'w' ? 'b' : 'w';
+        const out = [];
+        const files = 'abcdefgh';
+        for (let f = 0; f < 8; f++) {
+            for (let r = 1; r <= 8; r++) {
+                const sq = files[f] + r;
+                const p = game.get(sq);
+                if (p && p.color === opp && (p.type === 'b' || p.type === 'r' || p.type === 'q')) {
+                    out.push({ sq, type: p.type });
+                }
+            }
+        }
+        return out;
+    }
+
+    function findKing(game, color) {
+        const files = 'abcdefgh';
+        for (let f = 0; f < 8; f++) {
+            for (let r = 1; r <= 8; r++) {
+                const sq = files[f] + r;
+                const p = game.get(sq);
+                if (p && p.type === 'k' && p.color === color) return sq;
+            }
+        }
+        return null;
+    }
+
+    function findQueen(game, color) {
+        const files = 'abcdefgh';
+        for (let f = 0; f < 8; f++) {
+            for (let r = 1; r <= 8; r++) {
+                const sq = files[f] + r;
+                const p = game.get(sq);
+                if (p && p.type === 'q' && p.color === color) return sq;
+            }
+        }
+        return null;
+    }
+
+    function countPiece(game, type, color) {
+        let n = 0;
+        const files = 'abcdefgh';
+        for (let f = 0; f < 8; f++) {
+            for (let r = 1; r <= 8; r++) {
+                const p = game.get(files[f] + r);
+                if (p && p.type === type && p.color === color) n++;
+            }
+        }
+        return n;
+    }
+
+    function hasFriendlyPawnOnFile(game, file, color, excludeSq) {
+        for (let r = 1; r <= 8; r++) {
+            const sq = file + r;
+            if (sq === excludeSq) continue;
+            const p = game.get(sq);
+            if (p && p.type === 'p' && p.color === color) return true;
+        }
+        return false;
+    }
+
+    function pawnAttackSquares(sq, color) {
+        const file = sq[0];
+        const rank = parseInt(sq[1], 10);
+        const dir  = color === 'w' ? 1 : -1;
+        const out  = [];
+        for (const df of [-1, 1]) {
+            const f = String.fromCharCode(file.charCodeAt(0) + df);
+            const r = rank + dir;
+            if (f >= 'a' && f <= 'h' && r >= 1 && r <= 8) out.push(f + r);
+        }
+        return out;
+    }
+
+    function isOnSameRay(a, b, c) {
+        // a, b, c are squares; returns true if they share file, rank or diagonal
+        return isOnSameFile(a, b) || isOnSameRank(a, b) || isOnSameDiagonal(a, b);
+    }
+
+    function isOnSameFile(a, b) { return a[0] === b[0]; }
+    function isOnSameRank(a, b) { return a[1] === b[1]; }
+    function isOnSameDiagonal(a, b) {
+        const af = a.charCodeAt(0) - 97, ar = parseInt(a[1], 10);
+        const bf = b.charCodeAt(0) - 97, br = parseInt(b[1], 10);
+        return Math.abs(af - bf) === Math.abs(ar - br);
+    }
+
+    function isBetween(a, b, mid) {
+        // Is mid strictly between a and b on a ray?
+        if (!isOnSameRay(a, b, mid)) return false;
+        const coords = s => [s.charCodeAt(0) - 97, parseInt(s[1], 10)];
+        const [ax, ay] = coords(a);
+        const [bx, by] = coords(b);
+        const [mx, my] = coords(mid);
+        const minX = Math.min(ax, bx), maxX = Math.max(ax, bx);
+        const minY = Math.min(ay, by), maxY = Math.max(ay, by);
+        return mx >= minX && mx <= maxX && my >= minY && my <= maxY &&
+               !(mx === ax && my === ay) && !(mx === bx && my === by);
+    }
+
+    function someFarSquare(from, through) {
+        // Return a square further along the same direction (used only for ray tests)
+        const coords = s => [s.charCodeAt(0) - 97, parseInt(s[1], 10)];
+        const [fx, fy] = coords(from);
+        const [tx, ty] = coords(through);
+        const dx = Math.sign(tx - fx) || 0;
+        const dy = Math.sign(ty - fy) || 0;
+        let x = tx, y = ty;
+        for (let i = 0; i < 7; i++) {
+            x += dx; y += dy;
+            if (x < 0 || x > 7 || y < 1 || y > 8) break;
+        }
+        return String.fromCharCode(97 + Math.max(0, Math.min(7, x))) + Math.max(1, Math.min(8, y));
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Summary builder (human tone for the AI)
+    // ─────────────────────────────────────────────────────────────
+
+    function buildSummary(result) {
+        const parts = [];
+
+        // Primary reasons first
+        if (result.reasons.length) {
+            // Deduplicate while preserving order
+            const seen = new Set();
+            for (const r of result.reasons) {
+                const key = r.toLowerCase();
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    parts.push(r);
+                }
+            }
+        }
+
+        // Important positional notes (only the striking ones)
+        if (result.positional) {
+            const pos = result.positional;
+            if (pos.hasBishopPair) parts.push('we have the bishop pair');
+            if (pos.betterDevelopment) parts.push('we are ahead in development');
+            if (pos.spaceAdvantage) parts.push('we have a space advantage');
+            if (pos.strongCentre) parts.push('we control the centre');
+            if (pos.isolatedPawns.length) {
+                parts.push('isolated pawn on ' + pos.isolatedPawns.join(',') +
+                    ' (no friendly pawns on neighbouring files — often a weakness; avoid unnecessary piece trades)');
+            }
+            if (pos.doubledPawns.length) parts.push('doubled pawns on ' + pos.doubledPawns.join(','));
+            if (pos.pawnMajority) parts.push('pawn majority on the ' + pos.pawnMajority + ' favours us');
+            if (pos.opponentMajority) parts.push('they have a pawn majority on the ' + pos.opponentMajority);
+            if (pos.kingSafetyConcern) parts.push('king cover is thin');
+        }
+
+        // Warnings
+        if (result.warnings.length) {
+            parts.push(...result.warnings);
+        }
+
+        return parts.slice(0, 6).join('; '); // keep it compact
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // Export
+    // ─────────────────────────────────────────────────────────────
+
+    global.analyzeMoveMotives   = analyzeMoveMotives;
+    global.formatMotivesForPrompt = formatMotivesForPrompt;
+
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ===== positional-global (inline) ===== */
+/**
+ * Structural / positional analysis of a FEN for AI consumption.
+ * Exposes: analyzePosition(fen), formatPositionAnalysis(analysis)
+ */
+
+const POS_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const P_FILES = 'abcdefgh';
+const P_PIECE_NAMES = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King' };
+const P_N_DELTAS = [[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]];
+const P_DIAG = [[1,1],[1,-1],[-1,1],[-1,-1]];
+const P_ORTH = [[1,0],[-1,0],[0,1],[0,-1]];
+
+function analyzePosition(fen) {
+    if (!fen) return null;
+    const parsed = pParseFen(fen);
+    const board = parsed.board;
+    const castling = parsed.castling;
+    const turn = parsed.turn;
+
+    const mat = pMaterial(board);
+    const wPawns = pPawns(board, 'w');
+    const bPawns = pPawns(board, 'b');
+
+    return {
+        fen: fen,
+        turn: turn,
+        material: mat,
+        structure: { white: wPawns, black: bPawns },
+        king: {
+            white: pKingSafety(board, castling, 'w'),
+            black: pKingSafety(board, castling, 'b')
+        },
+        files: pFiles(board),
+        activity: {
+            white: pActivity(board, 'w'),
+            black: pActivity(board, 'b')
+        },
+        outposts: {
+            white: pOutposts(board, 'w', wPawns),
+            black: pOutposts(board, 'b', bPawns)
+        },
+        weakSquares: {
+            white: pWeakSquares(board, 'w', wPawns),
+            black: pWeakSquares(board, 'b', bPawns)
+        }
+    };
+}
+
+function formatPositionAnalysis(A) {
+    if (!A) return "";
+    const L = [];
+
+    const m = A.material;
+    if (m.diff === 0) L.push("Material: equal");
+    else if (m.diff > 0) L.push("Material: +" + m.diff + " for White");
+    else L.push("Material: +" + (-m.diff) + " for Black");
+
+    const fmtPawns = function (p, side) {
+        const parts = [];
+        if (p.passed.length) parts.push("passed " + p.passed.join(','));
+        if (p.isolated.length) parts.push("isolated " + p.isolated.join(','));
+        if (p.doubled.length) parts.push("doubled " + p.doubled.join(','));
+        return parts.length ? side + ": " + parts.join('; ') : null;
+    };
+    const sW = fmtPawns(A.structure.white, 'W');
+    const sB = fmtPawns(A.structure.black, 'B');
+    if (sW || sB) {
+        const bits = [sW, sB].filter(Boolean);
+        L.push("Pawns — " + bits.join(' | '));
+    }
+
+    const fk = function (k, side) {
+        if (!k) return null;
+        const cast = k.castled ? "castled" : k.uncastled ? "uncastled" : "king moved";
+        const shield = k.pawnShield.length ? "shield " + k.pawnShield.join(',') : "no shield";
+        const files = k.openNearKing.length ? "; " + k.openNearKing.join(',') + " near king" : "";
+        return side + ": " + k.square + " " + cast + ", " + shield + files;
+    };
+    const kw = fk(A.king.white, 'W');
+    const kb = fk(A.king.black, 'B');
+    L.push("Kings — " + [kw, kb].filter(Boolean).join(' | '));
+
+    const fparts = [];
+    if (A.files.open.length) fparts.push("open " + A.files.open.join(''));
+    if (A.files.halfWhite.length) fparts.push("half-open for White: " + A.files.halfWhite.join(''));
+    if (A.files.halfBlack.length) fparts.push("half-open for Black: " + A.files.halfBlack.join(''));
+    if (fparts.length) L.push("Files — " + fparts.join('; '));
+
+    const fa = function (a, side) {
+        const top = a.pieces.slice(0, 3).map(p => pPieceName(p.type)[0] + p.square + '(' + p.mobility + ')');
+        const bp = a.bishopPair ? " [bishop pair]" : "";
+        return side + ": " + top.join(' ') + bp;
+    };
+    L.push("Activity — " + fa(A.activity.white, 'W') + " | " + fa(A.activity.black, 'B'));
+
+    const op = [];
+    if (A.outposts.white.length) op.push("White: " + A.outposts.white.join(', '));
+    if (A.outposts.black.length) op.push("Black: " + A.outposts.black.join(', '));
+    if (op.length) L.push("Outposts — " + op.join(' | '));
+
+    const ws = [];
+    if (A.weakSquares.white.length) ws.push("White holes: " + A.weakSquares.white.join(','));
+    if (A.weakSquares.black.length) ws.push("Black holes: " + A.weakSquares.black.join(','));
+    if (ws.length) L.push("Weak squares — " + ws.join(' | '));
+
+    return L.join('\n');
+}
+
+function pPieceName(type) {
+    return P_PIECE_NAMES[type] || type;
+}
+
+function pParseFen(fen) {
+    const parts = fen.split(' ');
+    const board = {};
+    const rows = parts[0].split('/');
+    for (let r = 0; r < 8; r++) {
+        let f = 0;
+        for (const ch of rows[r]) {
+            if (ch >= '1' && ch <= '8') { f += parseInt(ch, 10); continue; }
+            board[P_FILES[f] + (8 - r)] = {
+                type: ch.toLowerCase(),
+                color: ch === ch.toUpperCase() ? 'w' : 'b'
+            };
+            f++;
+        }
+    }
+    return { board: board, turn: parts[1], castling: parts[2] || '-' };
+}
+
+function pSqXY(sq) {
+    return { x: P_FILES.indexOf(sq[0]), y: parseInt(sq[1], 10) - 1 };
+}
+
+function pXySq(x, y) {
+    if (x < 0 || x > 7 || y < 0 || y > 7) return null;
+    return P_FILES[x] + (y + 1);
+}
+
+function pMobility(board, sq) {
+    const p = board[sq];
+    if (!p) return 0;
+    const xy = pSqXY(sq);
+    const x = xy.x, y = xy.y;
+    let count = 0;
+
+    const slide = function (dirs) {
+        for (const d of dirs) {
+            let nx = x + d[0], ny = y + d[1];
+            while (true) {
+                const t = pXySq(nx, ny);
+                if (!t) break;
+                const q = board[t];
+                if (!q) count++;
+                else {
+                    if (q.color !== p.color) count++;
+                    break;
+                }
+                nx += d[0]; ny += d[1];
+            }
+        }
+    };
+
+    switch (p.type) {
+        case 'n': {
+            for (const d of P_N_DELTAS) {
+                const t = pXySq(x + d[0], y + d[1]);
+                if (t && (!board[t] || board[t].color !== p.color)) count++;
+            }
+            break;
+        }
+        case 'b': slide(P_DIAG); break;
+        case 'r': slide(P_ORTH); break;
+        case 'q': slide(P_DIAG.concat(P_ORTH)); break;
+        case 'k': {
+            const all = P_DIAG.concat(P_ORTH);
+            for (const d of all) {
+                const t = pXySq(x + d[0], y + d[1]);
+                if (t && (!board[t] || board[t].color !== p.color)) count++;
+            }
+            break;
+        }
+    }
+    return count;
+}
+
+function pMaterial(board) {
+    let w = 0, b = 0;
+    const count = { w: {}, b: {} };
+    for (const sq in board) {
+        const p = board[sq];
+        const v = POS_VALUES[p.type] || 0;
+        if (p.color === 'w') {
+            w += v;
+            count.w[p.type] = (count.w[p.type] || 0) + 1;
+        } else {
+            b += v;
+            count.b[p.type] = (count.b[p.type] || 0) + 1;
+        }
+    }
+    return { white: w, black: b, diff: w - b, count: count };
+}
+
+function pPawns(board, color) {
+    const own = {}, opp = {};
+    for (const sq in board) {
+        const p = board[sq];
+        if (p.type !== 'p') continue;
+        const file = sq[0];
+        const rank = parseInt(sq[1], 10);
+        const bucket = p.color === color ? own : opp;
+        if (!bucket[file]) bucket[file] = [];
+        bucket[file].push(rank);
+    }
+
+    const doubled = [], isolated = [], passed = [];
+    for (const file in own) {
+        const ranks = own[file];
+        if (ranks.length > 1) doubled.push(file + 'x' + ranks.length);
+
+        const idx = P_FILES.indexOf(file);
+        const lf = P_FILES[idx - 1];
+        const rf = P_FILES[idx + 1];
+        const hasL = lf && own[lf];
+        const hasR = rf && own[rf];
+        if (!hasL && !hasR) isolated.push(file + ranks.join(','));
+
+        for (const rank of ranks) {
+            let isPassed = true;
+            for (const df of [-1, 0, 1]) {
+                const f = P_FILES[idx + df];
+                if (!f) continue;
+                if (opp[f]) {
+                    for (const r of opp[f]) {
+                        if (color === 'w' ? r > rank : r < rank) { isPassed = false; break; }
+                    }
+                }
+                if (!isPassed) break;
+            }
+            if (isPassed) passed.push(file + rank);
+        }
+    }
+    return { doubled: doubled, isolated: isolated, passed: passed, own: own, opp: opp };
+}
+
+function pKingSafety(board, castling, color) {
+    let kingSq = null;
+    for (const sq in board) {
+        if (board[sq].type === 'k' && board[sq].color === color) { kingSq = sq; break; }
+    }
+    if (!kingSq) return null;
+
+    const file = kingSq[0];
+    const rank = parseInt(kingSq[1], 10);
+    const idx = P_FILES.indexOf(file);
+    const dir = color === 'w' ? 1 : -1;
+    const back = color === 'w' ? 1 : 8;
+
+    const castled = (file === 'g' || file === 'c') && rank === back;
+    const uncastled = file === 'e' && rank === back;
+    const canK = color === 'w' ? castling.indexOf('K') !== -1 : castling.indexOf('k') !== -1;
+    const canQ = color === 'w' ? castling.indexOf('Q') !== -1 : castling.indexOf('q') !== -1;
+
+    const shield = [];
+    for (const df of [-1, 0, 1]) {
+        const f = P_FILES[idx + df];
+        if (!f) continue;
+        for (const dr of [1, 2]) {
+            const sq = f + (rank + dir * dr);
+            const q = board[sq];
+            if (q && q.type === 'p' && q.color === color) shield.push(sq);
+        }
+    }
+
+    const openNearKing = [];
+    for (const df of [-1, 0, 1]) {
+        const f = P_FILES[idx + df];
+        if (!f) continue;
+        let hasF = false, hasE = false;
+        for (let r = 1; r <= 8; r++) {
+            const q = board[f + r];
+            if (q && q.type === 'p') {
+                if (q.color === color) hasF = true;
+                else hasE = true;
+            }
+        }
+        if (!hasF && !hasE) openNearKing.push(f + '(open)');
+        else if (!hasF) openNearKing.push(f + '(semi)');
+    }
+
+    return {
+        square: kingSq, castled: castled, uncastled: uncastled,
+        canCastleShort: canK, canCastleLong: canQ,
+        pawnShield: shield, openNearKing: openNearKing
+    };
+}
+
+function pFiles(board) {
+    const open = [], halfWhite = [], halfBlack = [];
+    for (let fi = 0; fi < 8; fi++) {
+        const f = P_FILES[fi];
+        let wP = false, bP = false;
+        for (let r = 1; r <= 8; r++) {
+            const p = board[f + r];
+            if (p && p.type === 'p') {
+                if (p.color === 'w') wP = true;
+                else bP = true;
+            }
+        }
+        if (!wP && !bP) open.push(f);
+        else if (!wP) halfWhite.push(f);
+        else if (!bP) halfBlack.push(f);
+    }
+    return { open: open, halfWhite: halfWhite, halfBlack: halfBlack };
+}
+
+function pActivity(board, color) {
+    const out = { pieces: [], bishopPair: false };
+    let bishops = 0;
+    for (const sq in board) {
+        const p = board[sq];
+        if (p.color !== color) continue;
+        if (p.type === 'b') bishops++;
+        if (['n','b','r','q'].indexOf(p.type) !== -1) {
+            out.pieces.push({ type: p.type, square: sq, mobility: pMobility(board, sq) });
+        }
+    }
+    out.pieces.sort((a, b) => b.mobility - a.mobility);
+    out.bishopPair = bishops >= 2;
+    return out;
+}
+
+function pOutposts(board, color, pawnsInfo) {
+    const result = [];
+    for (const sq in board) {
+        const p = board[sq];
+        if (p.color !== color) continue;
+        if (['n','b'].indexOf(p.type) === -1) continue;
+        const idx = P_FILES.indexOf(sq[0]);
+        const rank = parseInt(sq[1], 10);
+
+        let enemyPawnCanAttack = false;
+        for (const df of [-1, 1]) {
+            const f = P_FILES[idx + df];
+            if (!f) continue;
+            if (pawnsInfo.opp[f]) {
+                for (const r of pawnsInfo.opp[f]) {
+                    if (color === 'w' ? (r > rank && r <= rank + 2) : (r < rank && r >= rank - 2)) {
+                        enemyPawnCanAttack = true;
+                        break;
+                    }
+                }
+            }
+            if (enemyPawnCanAttack) break;
+        }
+
+        const dir = color === 'w' ? 1 : -1;
+        let defendedByPawn = false;
+        for (const df of [-1, 1]) {
+            const f = P_FILES[idx + df];
+            if (!f) continue;
+            const supportRank = rank - dir;
+            const support = board[f + supportRank];
+            if (support && support.type === 'p' && support.color === color) {
+                defendedByPawn = true;
+                break;
+            }
+        }
+
+        if (!enemyPawnCanAttack && defendedByPawn) {
+            result.push(pPieceName(p.type) + ' ' + sq);
+        }
+    }
+    return result;
+}
+
+function pWeakSquares(board, color, pawnsInfo) {
+    const out = [];
+    for (let fi = 0; fi < 8; fi++) {
+        for (let ri = 0; ri < 8; ri++) {
+            const sq = P_FILES[fi] + (ri + 1);
+            if (board[sq] && board[sq].type === 'p') continue;
+            const rank = ri + 1;
+            let defendable = false;
+            for (const df of [-1, 1]) {
+                const f = P_FILES[fi + df];
+                if (!f) continue;
+                if (pawnsInfo.own[f]) {
+                    for (const r of pawnsInfo.own[f]) {
+                        if (color === 'w' && (r === rank - 1 || r === rank - 2)) { defendable = true; break; }
+                        if (color === 'b' && (r === rank + 1 || r === rank + 2)) { defendable = true; break; }
+                    }
+                }
+                if (defendable) break;
+            }
+            if (!defendable) out.push(sq);
+        }
+    }
+    return out.slice(0, 6);
+}
+
+window.analyzePosition = analyzePosition;
+window.formatPositionAnalysis = formatPositionAnalysis;
+
+</script>
+<script>
+/* ===== threats-global (inline) ===== */
+/**
+ * Real threat detection via ray-casting.
+ * Works with chess.js 0.10.3 (no attackers()/attacks()).
+ * Exposes: analyzeThreats(game), extractTacticalMotifs(threats), formatThreats(threats, sideToMove)
+ */
+
+const THREAT_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+const T_FILES = 'abcdefgh';
+const T_N_DELTAS = [[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]];
+const T_DIAG = [[1,1],[1,-1],[-1,1],[-1,-1]];
+const T_ORTH = [[1,0],[-1,0],[0,1],[0,-1]];
+const T_KING = [...T_DIAG, ...T_ORTH];
+const T_PIECE_NAMES = { p: 'Pawn', n: 'Knight', b: 'Bishop', r: 'Rook', q: 'Queen', k: 'King' };
+
+function analyzeThreats(game) {
+    const fen = game.fen();
+    const us = game.turn();
+    const them = us === 'w' ? 'b' : 'w';
+
+    const board = tParseBoard(fen);
+    const ourAtt = tAttackMap(board, us);
+    const theirAtt = tAttackMap(board, them);
+
+    const { hanging, attacked } = tFindHanging(board, us, them, ourAtt, theirAtt);
+
+    const ourHanging = [];
+    for (const sq in board) {
+        const p = board[sq];
+        if (p.color !== us || p.type === 'k') continue;
+        if (!(theirAtt[sq] || []).length) continue;
+        if (!(ourAtt[sq] || []).length && THREAT_VALUES[p.type] >= 3) {
+            ourHanging.push({ square: sq, type: p.type });
+        }
+    }
+
+    const pins = tDetectPins(board, us);
+    const skewers = tDetectSkewers(board, us);
+    const forks = tDetectForks(board, us);
+    const discovered = tDetectDiscovered(board, us);
+    const overloaded = tDetectOverloaded(board, them);
+
+    const checks = [], captures = [];
+    for (const move of game.moves({ verbose: true })) {
+        game.move(move.san);
+        if (game.in_check()) checks.push(move.san);
+        game.undo();
+        if (move.captured) captures.push(move.san + ' wins ' + pieceName(move.captured));
+    }
+
+    const threats = {
+        hangingPieces: hanging.map(h =>
+            pieceName(h.type) + ' on ' + h.square + ' (attacked by ' + h.attackers.map(pieceName).join(',') + ', undefended)'
+        ).slice(0, 5),
+        attackedPieces: attacked.map(a =>
+            pieceName(a.type) + ' on ' + a.square + ' (attacked by ' + a.attackers.map(pieceName).join(',') + ', defended by ' + a.defenders.map(pieceName).join(',') + ')'
+        ).slice(0, 5),
+        ourHangingPieces: ourHanging.map(h => pieceName(h.type) + ' on ' + h.square).slice(0, 5),
+        checksAvailable: checks.slice(0, 8),
+        capturesAvailable: captures.slice(0, 5),
+        threatsToKing: checks.length > 0 || game.in_check(),
+        pins: pins.map(p =>
+            pieceName(p.pinnedType) + ' ' + p.pinned + ' pinned to king by ' + pieceName(p.pinnerType) + ' on ' + p.pinner + ' (' + p.line + ')'
+        ),
+        forks: forks.map(f =>
+            pieceName(f.piece) + ' on ' + f.square + ' forks ' + f.targets.map(t => pieceName(t.type) + '@' + t.sq).join(' + ')
+        ),
+        skewers: skewers.map(s =>
+            pieceName(s.byType) + ' on ' + s.by + ' skewers ' + pieceName(s.frontType) + '@' + s.front + ' → ' + pieceName(s.backType) + '@' + s.back
+        ),
+        discoveredAttacks: discovered.map(d =>
+            pieceName(d.targetType) + ' on ' + d.target + ' can be discovered by moving ' + d.blocker
+        ),
+        doubleAttacks: forks.map(f => f.square),
+        overloadedPieces: overloaded.map(o =>
+            pieceName(o.piece) + ' on ' + o.square + ' defends ' + o.defending.join(',')
+        )
+    };
+    threats.tacticalMotifs = extractTacticalMotifs(threats);
+    return threats;
+}
+
+function extractTacticalMotifs(threats) {
+    const m = [];
+    if (threats.pins && threats.pins.length) m.push('pin');
+    if (threats.forks && threats.forks.length) m.push('fork');
+    if (threats.skewers && threats.skewers.length) m.push('skewer');
+    if (threats.discoveredAttacks && threats.discoveredAttacks.length) m.push('discovered_attack');
+    if (threats.doubleAttacks && threats.doubleAttacks.length) m.push('double_attack');
+    if (threats.overloadedPieces && threats.overloadedPieces.length) m.push('overloaded');
+    return m;
+}
+
+function formatThreats(threats, sideToMove) {
+    if (!threats) return "";
+    const L = ['Threats (' + (sideToMove || 'side') + ' to move):'];
+    if (threats.hangingPieces && threats.hangingPieces.length) L.push('- can win: ' + threats.hangingPieces.join('; '));
+    if (threats.attackedPieces && threats.attackedPieces.length) L.push('- pressure on: ' + threats.attackedPieces.join('; '));
+    if (threats.ourHangingPieces && threats.ourHangingPieces.length) L.push('- our vulnerable: ' + threats.ourHangingPieces.join('; '));
+    if (threats.checksAvailable && threats.checksAvailable.length) L.push('- checks: ' + threats.checksAvailable.join(', '));
+    if (threats.capturesAvailable && threats.capturesAvailable.length) L.push('- captures: ' + threats.capturesAvailable.join(', '));
+    if (threats.pins && threats.pins.length) L.push('- pins: ' + threats.pins.join('; '));
+    if (threats.forks && threats.forks.length) L.push('- forks: ' + threats.forks.join('; '));
+    if (threats.skewers && threats.skewers.length) L.push('- skewers: ' + threats.skewers.join('; '));
+    if (threats.discoveredAttacks && threats.discoveredAttacks.length) L.push('- discoveries: ' + threats.discoveredAttacks.join('; '));
+    if (threats.overloadedPieces && threats.overloadedPieces.length) L.push('- overloaded: ' + threats.overloadedPieces.join('; '));
+    if (L.length === 1) L.push('- none');
+    return L.join('\n');
+}
+
+function pieceName(type) {
+    return T_PIECE_NAMES[type] || type;
+}
+
+function tParseBoard(fen) {
+    const board = {};
+    const rows = fen.split(' ')[0].split('/');
+    for (let r = 0; r < 8; r++) {
+        let f = 0;
+        for (const ch of rows[r]) {
+            if (ch >= '1' && ch <= '8') { f += parseInt(ch, 10); continue; }
+            board[T_FILES[f] + (8 - r)] = {
+                type: ch.toLowerCase(),
+                color: ch === ch.toUpperCase() ? 'w' : 'b'
+            };
+            f++;
+        }
+    }
+    return board;
+}
+
+function tSqXY(sq) {
+    return { x: T_FILES.indexOf(sq[0]), y: parseInt(sq[1], 10) - 1 };
+}
+
+function tXySq(x, y) {
+    if (x < 0 || x > 7 || y < 0 || y > 7) return null;
+    return T_FILES[x] + (y + 1);
+}
+
+function tGetAttacks(board, sq) {
+    const piece = board[sq];
+    if (!piece) return [];
+    const xy = tSqXY(sq);
+    const x = xy.x, y = xy.y;
+    const out = [];
+
+    const slide = (dirs) => {
+        for (const [dx, dy] of dirs) {
+            let nx = x + dx, ny = y + dy;
+            while (true) {
+                const t = tXySq(nx, ny);
+                if (!t) break;
+                const p = board[t];
+                if (!p) out.push(t);
+                else {
+                    if (p.color !== piece.color) out.push(t);
+                    break;
+                }
+                nx += dx; ny += dy;
+            }
+        }
+    };
+
+    switch (piece.type) {
+        case 'p': {
+            const dy = piece.color === 'w' ? 1 : -1;
+            for (const dx of [-1, 1]) {
+                const t = tXySq(x + dx, y + dy);
+                if (t) out.push(t);
+            }
+            break;
+        }
+        case 'n': {
+            for (const d of T_N_DELTAS) {
+                const t = tXySq(x + d[0], y + d[1]);
+                if (t) out.push(t);
+            }
+            break;
+        }
+        case 'b': slide(T_DIAG); break;
+        case 'r': slide(T_ORTH); break;
+        case 'q': slide(T_DIAG.concat(T_ORTH)); break;
+        case 'k': {
+            for (const d of T_KING) {
+                const t = tXySq(x + d[0], y + d[1]);
+                if (t) out.push(t);
+            }
+            break;
+        }
+    }
+    return out;
+}
+
+function tAttackMap(board, color) {
+    const map = {};
+    for (const sq in board) {
+        if (board[sq].color !== color) continue;
+        for (const t of tGetAttacks(board, sq)) {
+            if (!map[t]) map[t] = [];
+            map[t].push(sq);
+        }
+    }
+    return map;
+}
+
+function tDetectPins(board, color) {
+    const pins = [];
+    const opp = color === 'w' ? 'b' : 'w';
+    let kingSq = null;
+    for (const sq in board) {
+        if (board[sq].type === 'k' && board[sq].color === color) { kingSq = sq; break; }
+    }
+    if (!kingSq) return pins;
+    const kxy = tSqXY(kingSq);
+    const kx = kxy.x, ky = kxy.y;
+
+    for (const d of T_KING) {
+        const dx = d[0], dy = d[1];
+        let nx = kx + dx, ny = ky + dy, front = null, frontSq = null;
+        while (true) {
+            const t = tXySq(nx, ny);
+            if (!t) break;
+            const p = board[t];
+            if (p) {
+                if (!front) {
+                    if (p.color === opp || p.type === 'k') break;
+                    front = p; frontSq = t;
+                } else {
+                    const isDiag = dx !== 0 && dy !== 0;
+                    const sliders = isDiag ? ['b','q'] : ['r','q'];
+                    if (p.color === opp && sliders.indexOf(p.type) !== -1) {
+                        pins.push({
+                            pinned: frontSq, pinnedType: front.type,
+                            pinner: t, pinnerType: p.type,
+                            line: isDiag ? 'diagonal' : (dx === 0 ? 'file' : 'rank')
+                        });
+                    }
+                    break;
+                }
+            }
+            nx += dx; ny += dy;
+        }
+    }
+    return pins;
+}
+
+function tDetectSkewers(board, color) {
+    const out = [];
+    const opp = color === 'w' ? 'b' : 'w';
+    for (const sq in board) {
+        const p = board[sq];
+        if (p.color !== color) continue;
+        if (['b','r','q'].indexOf(p.type) === -1) continue;
+        const xy = tSqXY(sq);
+        const x = xy.x, y = xy.y;
+        const dirs = p.type === 'b' ? T_DIAG
+                   : p.type === 'r' ? T_ORTH
+                   : T_DIAG.concat(T_ORTH);
+        for (const d of dirs) {
+            const dx = d[0], dy = d[1];
+            let nx = x + dx, ny = y + dy, front = null, frontSq = null;
+            while (true) {
+                const t = tXySq(nx, ny);
+                if (!t) break;
+                const q = board[t];
+                if (q) {
+                    if (!front) {
+                        if (q.color === color) break;
+                        front = q; frontSq = t;
+                    } else {
+                        if (q.color === opp && THREAT_VALUES[front.type] > THREAT_VALUES[q.type]) {
+                            out.push({
+                                by: sq, byType: p.type,
+                                front: frontSq, frontType: front.type,
+                                back: t, backType: q.type
+                            });
+                        }
+                        break;
+                    }
+                }
+                nx += dx; ny += dy;
+            }
+        }
+    }
+    return out;
+}
+
+function tDetectForks(board, color) {
+    const out = [];
+    for (const sq in board) {
+        const p = board[sq];
+        if (p.color !== color) continue;
+        const targets = [];
+        for (const t of tGetAttacks(board, sq)) {
+            const q = board[t];
+            if (!q || q.color === color) continue;
+            if (q.type === 'k' || THREAT_VALUES[q.type] >= 3) {
+                targets.push({ sq: t, type: q.type, value: THREAT_VALUES[q.type] });
+            }
+        }
+        if (targets.length >= 2) {
+            out.push({ square: sq, piece: p.type, targets: targets });
+        }
+    }
+    return out;
+}
+
+function tDetectDiscovered(board, color) {
+    const out = [];
+    const opp = color === 'w' ? 'b' : 'w';
+    for (const sq in board) {
+        const p = board[sq];
+        if (p.color !== color) continue;
+        if (['b','r','q'].indexOf(p.type) === -1) continue;
+        const xy = tSqXY(sq);
+        const x = xy.x, y = xy.y;
+        const dirs = p.type === 'b' ? T_DIAG
+                   : p.type === 'r' ? T_ORTH
+                   : T_DIAG.concat(T_ORTH);
+        for (const d of dirs) {
+            const dx = d[0], dy = d[1];
+            let nx = x + dx, ny = y + dy, blocker = null;
+            while (true) {
+                const t = tXySq(nx, ny);
+                if (!t) break;
+                const q = board[t];
+                if (q) {
+                    if (!blocker) {
+                        if (q.color !== color) break;
+                        blocker = t;
+                    } else {
+                        if (q.color === opp) {
+                            out.push({
+                                slider: sq, sliderType: p.type,
+                                blocker: blocker, target: t, targetType: q.type
+                            });
+                        }
+                        break;
+                    }
+                }
+                nx += dx; ny += dy;
+            }
+        }
+    }
+    return out;
+}
+
+function tDetectOverloaded(board, color) {
+    const defenders = {};
+    for (const sq in board) {
+        if (board[sq].color !== color) continue;
+        for (const t of tGetAttacks(board, sq)) {
+            if (board[t] && board[t].color === color && THREAT_VALUES[board[t].type] >= 3) {
+                if (!defenders[sq]) defenders[sq] = [];
+                defenders[sq].push(t);
+            }
+        }
+    }
+    const out = [];
+    for (const sq in defenders) {
+        if (defenders[sq].length >= 2) {
+            out.push({ square: sq, piece: board[sq].type, defending: defenders[sq] });
+        }
+    }
+    return out;
+}
+
+function tFindHanging(board, us, them, ourAtt, theirAtt) {
+    const hanging = [], attacked = [];
+    for (const sq in board) {
+        const p = board[sq];
+        if (p.color !== them || p.type === 'k') continue;
+        const ourAttackers = ourAtt[sq] || [];
+        if (!ourAttackers.length) continue;
+        const defenders = theirAtt[sq] || [];
+        const minAtt = Math.min.apply(null, ourAttackers.map(a => THREAT_VALUES[board[a].type]));
+        const val = THREAT_VALUES[p.type];
+        if (!defenders.length) {
+            hanging.push({
+                square: sq, type: p.type,
+                attackers: ourAttackers.map(a => board[a].type), value: val
+            });
+        } else if (val > minAtt) {
+            attacked.push({
+                square: sq, type: p.type,
+                attackers: ourAttackers.map(a => board[a].type),
+                defenders: defenders.map(d => board[d].type)
+            });
+        }
+    }
+    return { hanging: hanging, attacked: attacked };
+}
+
+window.analyzeThreats = analyzeThreats;
+window.extractTacticalMotifs = extractTacticalMotifs;
+window.formatThreats = formatThreats;
+
+</script>
+<script>
+/* ===== GarboChess source for blob worker (inline) ===== */
+window.__GARBO_SRC__ = '"use strict";\n\n// Perf TODO:\n// Merge material updating with psq values\n// Put move scoring inline in generator\n// Remove need for fliptable in psq tables.  Access them by color\n// Optimize pawn move generation\n\n// Non-perf todo:\n// Checks in first q?\n// Pawn eval.\n// Better king evaluation\n// Better move sorting in PV nodes (especially root)\n\nvar g_debug = true;\nvar g_timeout = 40;\n\nfunction GetFen(){\n    var result = "";\n    for (var row = 0; row < 8; row++) {\n        if (row != 0) \n            result += \'/\';\n        var empty = 0;\n        for (var col = 0; col < 8; col++) {\n            var piece = g_board[((row + 2) << 4) + col + 4];\n            if (piece == 0) {\n                empty++;\n            }\n            else {\n                if (empty != 0) \n                    result += empty;\n                empty = 0;\n                \n                var pieceChar = [" ", "p", "n", "b", "r", "q", "k", " "][(piece & 0x7)];\n                result += ((piece & colorWhite) != 0) ? pieceChar.toUpperCase() : pieceChar;\n            }\n        }\n        if (empty != 0) {\n            result += empty;\n        }\n    }\n    \n    result += g_toMove == colorWhite ? " w" : " b";\n    result += " ";\n    if (g_castleRights == 0) {\n        result += "-";\n    }\n    else {\n        if ((g_castleRights & 1) != 0) \n            result += "K";\n        if ((g_castleRights & 2) != 0) \n            result += "Q";\n        if ((g_castleRights & 4) != 0) \n            result += "k";\n        if ((g_castleRights & 8) != 0) \n            result += "q";\n    }\n    \n    result += " ";\n    \n    if (g_enPassentSquare == -1) {\n        result += \'-\';\n    }\n    else {\n        result += FormatSquare(g_enPassentSquare);\n    }\n    \n    return result;\n}\n\nfunction GetMoveSAN(move, validMoves) {\n\tvar from = move & 0xFF;\n\tvar to = (move >> 8) & 0xFF;\n\t\n\tif (move & moveflagCastleKing) return "O-O";\n\tif (move & moveflagCastleQueen) return "O-O-O";\n\t\n\tvar pieceType = g_board[from] & 0x7;\n\tvar result = ["", "", "N", "B", "R", "Q", "K", ""][pieceType];\n\t\n\tvar dupe = false, rowDiff = true, colDiff = true;\n\tif (validMoves == null) {\n\t\tvalidMoves = GenerateValidMoves();\n\t}\n\tfor (var i = 0; i < validMoves.length; i++) {\n\t\tvar moveFrom = validMoves[i] & 0xFF;\n\t\tvar moveTo = (validMoves[i] >> 8) & 0xFF; \n\t\tif (moveFrom != from &&\n\t\t\tmoveTo == to &&\n\t\t\t(g_board[moveFrom] & 0x7) == pieceType) {\n\t\t\tdupe = true;\n\t\t\tif ((moveFrom & 0xF0) == (from & 0xF0)) {\n\t\t\t\trowDiff = false;\n\t\t\t}\n\t\t\tif ((moveFrom & 0x0F) == (from & 0x0F)) {\n\t\t\t\tcolDiff = false;\n\t\t\t}\n\t\t}\n\t}\n\t\n\tif (dupe) {\n\t\tif (colDiff) {\n\t\t\tresult += FormatSquare(from).charAt(0);\n\t\t} else if (rowDiff) {\n\t\t\tresult += FormatSquare(from).charAt(1);\n\t\t} else {\n\t\t\tresult += FormatSquare(from);\n\t\t}\n\t} else if (pieceType == piecePawn && (g_board[to] != 0 || (move & moveflagEPC))) {\n\t\tresult += FormatSquare(from).charAt(0);\n\t}\n\t\n\tif (g_board[to] != 0 || (move & moveflagEPC)) {\n\t\tresult += "x";\n\t}\n\t\n\tresult += FormatSquare(to);\n\t\n\tif (move & moveflagPromotion) {\n\t\tif (move & moveflagPromoteBishop) result += "=B";\n\t\telse if (move & moveflagPromoteKnight) result += "=N";\n\t\telse if (move & moveflagPromoteQueen) result += "=Q";\n\t\telse result += "=R";\n\t}\n\n\tMakeMove(move);\n\tif (g_inCheck) {\n\t    result += GenerateValidMoves().length == 0 ? "#" : "+";\n\t}\n\tUnmakeMove(move);\n\n\treturn result;\n}\n\nfunction FormatSquare(square) {\n    var letters = [\'a\', \'b\', \'c\', \'d\', \'e\', \'f\', \'g\', \'h\'];\n    return letters[(square & 0xF) - 4] + ((9 - (square >> 4)) + 1);\n}\n\nfunction FormatMove(move) {\n    var result = FormatSquare(move & 0xFF) + FormatSquare((move >> 8) & 0xFF);\n    if (move & moveflagPromotion) {\n        if (move & moveflagPromoteBishop) result += "b";\n        else if (move & moveflagPromoteKnight) result += "n";\n        else if (move & moveflagPromoteQueen) result += "q";\n        else result += "r";\n    }\n    return result;\n}\n\nfunction GetMoveFromString(moveString) {\n    var moves = GenerateValidMoves();\n    for (var i = 0; i < moves.length; i++) {\n        if (FormatMove(moves[i]) == moveString) {\n            return moves[i];\n        }\n    }\n    alert("busted! ->" + moveString + " fen:" + GetFen());\n}\n\nfunction PVFromHash(move, ply) {\n    if (ply == 0) \n        return "";\n\n    if (move == 0) {\n\tif (g_inCheck) return "checkmate";\n\treturn "stalemate";\n    }\n    \n    var pvString = " " + GetMoveSAN(move);\n    MakeMove(move);\n    \n    var hashNode = g_hashTable[g_hashKeyLow & g_hashMask];\n    if (hashNode != null && hashNode.lock == g_hashKeyHigh && hashNode.bestMove != null) {\n        pvString += PVFromHash(hashNode.bestMove, ply - 1);\n    }\n    \n    UnmakeMove(move);\n    \n    return pvString;\n}\n\n//\n// Searching code\n//\n\nvar g_startTime;\n\nvar g_nodeCount;\nvar g_qNodeCount;\nvar g_searchValid;\nvar g_globalPly = 0;\n\nfunction Search(finishMoveCallback, maxPly, finishPlyCallback) {\n    var lastEval;\n    var alpha = minEval;\n    var beta = maxEval;\n    \n\tg_globalPly++;\n    g_nodeCount = 0;\n    g_qNodeCount = 0;\n    g_searchValid = true;\n    \n    var bestMove = 0;\n    var value;\n    \n    g_startTime = (new Date()).getTime();\n\n    var i;\n    for (i = 1; i <= maxPly && g_searchValid; i++) {\n        var tmp = AlphaBeta(i, 0, alpha, beta);\n        if (!g_searchValid) break;\n\n        value = tmp;\n\n        if (value > alpha && value < beta) {\n            alpha = value - 500;\n            beta = value + 500;\n\n            if (alpha < minEval) alpha = minEval;\n            if (beta > maxEval) beta = maxEval;\n        } else if (alpha != minEval) {\n            alpha = minEval;\n            beta = maxEval;\n            i--;\n        }\n\n        if (g_hashTable[g_hashKeyLow & g_hashMask] != null) {\n            bestMove = g_hashTable[g_hashKeyLow & g_hashMask].bestMove;\n        }\n\n        if (finishPlyCallback != null) {\n            finishPlyCallback(bestMove, value, (new Date()).getTime() - g_startTime, i);\n        }\n    }\n\n    if (finishMoveCallback != null) {\n        finishMoveCallback(bestMove, value, (new Date()).getTime() - g_startTime, i - 1);\n    }\n}\n\nvar minEval = -2000000;\nvar maxEval = +2000000;\n\nvar minMateBuffer = minEval + 2000;\nvar maxMateBuffer = maxEval - 2000;\n\nvar materialTable = [0, 800, 3350, 3450, 5000, 9750, 600000];\n\nvar pawnAdj =\n[\n  0, 0, 0, 0, 0, 0, 0, 0,\n  -25, 105, 135, 270, 270, 135, 105, -25,\n  -80, 0, 30, 176, 176, 30, 0, -80,\n  -85, -5, 25, 175, 175, 25, -5, -85,\n  -90, -10, 20, 125, 125, 20, -10, -90,\n  -95, -15, 15, 75, 75, 15, -15, -95, \n  -100, -20, 10, 70, 70, 10, -20, -100, \n  0, 0, 0, 0, 0, 0, 0, 0\n];\n\nvar knightAdj =\n    [-200, -100, -50, -50, -50, -50, -100, -200,\n      -100, 0, 0, 0, 0, 0, 0, -100,\n      -50, 0, 60, 60, 60, 60, 0, -50,\n      -50, 0, 30, 60, 60, 30, 0, -50,\n      -50, 0, 30, 60, 60, 30, 0, -50,\n      -50, 0, 30, 30, 30, 30, 0, -50,\n      -100, 0, 0, 0, 0, 0, 0, -100,\n      -200, -50, -25, -25, -25, -25, -50, -200\n     ];\n\nvar bishopAdj =\n    [ -50,-50,-25,-10,-10,-25,-50,-50,\n      -50,-25,-10,  0,  0,-10,-25,-50,\n      -25,-10,  0, 25, 25,  0,-10,-25,\n      -10,  0, 25, 40, 40, 25,  0,-10,\n      -10,  0, 25, 40, 40, 25,  0,-10,\n      -25,-10,  0, 25, 25,  0,-10,-25,\n      -50,-25,-10,  0,  0,-10,-25,-50,\n      -50,-50,-25,-10,-10,-25,-50,-50\n     ];\n\nvar rookAdj =\n    [ -60, -30, -10, 20, 20, -10, -30, -60,\n       40,  70,  90,120,120,  90,  70,  40,\n      -60, -30, -10, 20, 20, -10, -30, -60,\n      -60, -30, -10, 20, 20, -10, -30, -60,\n      -60, -30, -10, 20, 20, -10, -30, -60,\n      -60, -30, -10, 20, 20, -10, -30, -60,\n      -60, -30, -10, 20, 20, -10, -30, -60,\n      -60, -30, -10, 20, 20, -10, -30, -60\n     ];\n\nvar kingAdj =\n    [  50, 150, -25, -125, -125, -25, 150, 50,\n       50, 150, -25, -125, -125, -25, 150, 50,\n       50, 150, -25, -125, -125, -25, 150, 50,\n       50, 150, -25, -125, -125, -25, 150, 50,\n       50, 150, -25, -125, -125, -25, 150, 50,\n       50, 150, -25, -125, -125, -25, 150, 50,\n       50, 150, -25, -125, -125, -25, 150, 50,\n      150, 250, 75, -25, -25, 75, 250, 150\n     ];\n\nvar emptyAdj =\n    [0, 0, 0, 0, 0, 0, 0, 0, \n        0, 0, 0, 0, 0, 0, 0, 0, \n        0, 0, 0, 0, 0, 0, 0, 0, \n        0, 0, 0, 0, 0, 0, 0, 0, \n        0, 0, 0, 0, 0, 0, 0, 0, \n        0, 0, 0, 0, 0, 0, 0, 0, \n        0, 0, 0, 0, 0, 0, 0, 0, \n        0, 0, 0, 0, 0, 0, 0, 0, \n     ];\n\nvar pieceSquareAdj = new Array(8);\n\n// Returns the square flipped\nvar flipTable = new Array(256);\n\nfunction PawnEval(color) {\n    var pieceIdx = (color | 1) << 4;\n    var from = g_pieceList[pieceIdx++];\n    while (from != 0) {\n        from = g_pieceList[pieceIdx++];\n    }\n}\n\nfunction Mobility(color) {\n    var result = 0;\n    var from, to, mob, pieceIdx;\n    var enemy = color == 8 ? 0x10 : 0x8\n    var mobUnit = color == 8 ? g_mobUnit[0] : g_mobUnit[1];\n\n    // Knight mobility\n    mob = -3;\n    pieceIdx = (color | 2) << 4;\n    from = g_pieceList[pieceIdx++];\n    while (from != 0) {\n        mob += mobUnit[g_board[from + 31]];\n        mob += mobUnit[g_board[from + 33]];\n        mob += mobUnit[g_board[from + 14]];\n        mob += mobUnit[g_board[from - 14]];\n        mob += mobUnit[g_board[from - 31]];\n        mob += mobUnit[g_board[from - 33]];\n        mob += mobUnit[g_board[from + 18]];\n        mob += mobUnit[g_board[from - 18]];\n        from = g_pieceList[pieceIdx++];\n    }\n    result += 65 * mob;\n\n    // Bishop mobility\n    mob = -4;\n    pieceIdx = (color | 3) << 4;\n    from = g_pieceList[pieceIdx++];\n    while (from != 0) {\n        to = from - 15; while (g_board[to] == 0) { to -= 15; mob++; }\n        if (g_board[to] & enemy) {\n          mob++;\n          if (!(g_board[to] & piecePawn)) {\n            to -= 15; while (g_board[to] == 0) to -= 15;\n            mob += mobUnit[g_board[to]] << 2;\n          }\n        }\n\n        to = from - 17; while (g_board[to] == 0) { to -= 17; mob++; }\n        if (g_board[to] & enemy) {\n          mob++;\n          if (!(g_board[to] & piecePawn)) {\n            to -= 17; while (g_board[to] == 0) to -= 17;\n            mob += mobUnit[g_board[to]] << 2; \n          }\n        }\n\n        to = from + 15; while (g_board[to] == 0) { to += 15; mob++; }\n        if (g_board[to] & enemy) {\n          mob++;\n          if (!(g_board[to] & piecePawn)) {\n            to += 15; while (g_board[to] == 0) to += 15;\n            mob += mobUnit[g_board[to]] << 2; \n          }\n        }\n\n        to = from + 17; while (g_board[to] == 0) { to += 17; mob++; }\n        if (g_board[to] & enemy) {\n          mob++;\n          if (!(g_board[to] & piecePawn)) {\n            to += 17; while (g_board[to] == 0) to += 17;\n            mob += mobUnit[g_board[to]] << 2;\n          }\n        }\n\n        from = g_pieceList[pieceIdx++];\n    }\n    result += 44 * mob;\n\n    // Rook mobility\n    mob = -4;\n    pieceIdx = (color | 4) << 4;\n    from = g_pieceList[pieceIdx++];\n    while (from != 0) {\n        to = from - 1; while (g_board[to] == 0) { to--; mob++;}  if (g_board[to] & enemy) mob++;\n        to = from + 1; while (g_board[to] == 0) { to++; mob++; } if (g_board[to] & enemy) mob++;\n        to = from + 16; while (g_board[to] == 0) { to += 16; mob++; } if (g_board[to] & enemy) mob++;\n        to = from - 16; while (g_board[to] == 0) { to -= 16; mob++; } if (g_board[to] & enemy) mob++;\n        from = g_pieceList[pieceIdx++];\n    }\n    result += 25 * mob;\n\n    // Queen mobility\n    mob = -2;\n    pieceIdx = (color | 5) << 4;\n    from = g_pieceList[pieceIdx++];\n    while (from != 0) {\n        to = from - 15; while (g_board[to] == 0) { to -= 15; mob++; } if (g_board[to] & enemy) mob++;\n        to = from - 17; while (g_board[to] == 0) { to -= 17; mob++; } if (g_board[to] & enemy) mob++;\n        to = from + 15; while (g_board[to] == 0) { to += 15; mob++; } if (g_board[to] & enemy) mob++;\n        to = from + 17; while (g_board[to] == 0) { to += 17; mob++; } if (g_board[to] & enemy) mob++;\n        to = from - 1; while (g_board[to] == 0) { to--; mob++; } if (g_board[to] & enemy) mob++;\n        to = from + 1; while (g_board[to] == 0) { to++; mob++; } if (g_board[to] & enemy) mob++;\n        to = from + 16; while (g_board[to] == 0) { to += 16; mob++; } if (g_board[to] & enemy) mob++;\n        to = from - 16; while (g_board[to] == 0) { to -= 16; mob++; } if (g_board[to] & enemy) mob++;\n        from = g_pieceList[pieceIdx++];\n    }\n    result += 22 * mob;\n\n    return result;\n}\n\nfunction Evaluate() {\n    var curEval = g_baseEval;\n\n    var evalAdjust = 0;\n    // Black queen gone, then cancel white\'s penalty for king movement\n    if (g_pieceList[pieceQueen << 4] == 0)\n        evalAdjust -= pieceSquareAdj[pieceKing][g_pieceList[(colorWhite | pieceKing) << 4]];\n    // White queen gone, then cancel black\'s penalty for king movement\n    if (g_pieceList[(colorWhite | pieceQueen) << 4] == 0) \n        evalAdjust += pieceSquareAdj[pieceKing][flipTable[g_pieceList[pieceKing << 4]]];\n\n    // Black bishop pair\n    if (g_pieceCount[pieceBishop] >= 2)\n        evalAdjust -= 500;\n    // White bishop pair\n    if (g_pieceCount[pieceBishop | colorWhite] >= 2)\n        evalAdjust += 500;\n\n    var mobility = Mobility(8) - Mobility(0);\n\n    if (g_toMove == 0) {\n        // Black\n        curEval -= mobility;\n        curEval -= evalAdjust;\n    }\n    else {\n        curEval += mobility;\n        curEval += evalAdjust;\n    }\n    \n    return curEval;\n}\n\nfunction ScoreMove(move){\n    var moveTo = (move >> 8) & 0xFF;\n    var captured = g_board[moveTo] & 0x7;\n    var piece = g_board[move & 0xFF];\n    var score;\n    if (captured != 0) {\n        var pieceType = piece & 0x7;\n        score = (captured << 5) - pieceType;\n    } else {\n        score = historyTable[piece & 0xF][moveTo];\n    }\n    return score;\n}\n\nfunction QSearch(alpha, beta, ply) {\n    g_qNodeCount++;\n\n    var realEval = g_inCheck ? (minEval + 1) : Evaluate();\n    \n    if (realEval >= beta) \n        return realEval;\n\n    if (realEval > alpha)\n        alpha = realEval;\n\n    var moves = new Array();\n    var moveScores = new Array();\n    var wasInCheck = g_inCheck;\n\n    if (wasInCheck) {\n        // TODO: Fast check escape generator and fast checking moves generator\n        GenerateCaptureMoves(moves, null);\n        GenerateAllMoves(moves);\n\n        for (var i = 0; i < moves.length; i++) {\n            moveScores[i] = ScoreMove(moves[i]);\n        }\n    } else {\n        GenerateCaptureMoves(moves, null);\n\n        for (var i = 0; i < moves.length; i++) {\n            var captured = g_board[(moves[i] >> 8) & 0xFF] & 0x7;\n            var pieceType = g_board[moves[i] & 0xFF] & 0x7;\n\n            moveScores[i] = (captured << 5) - pieceType;\n        }\n    }\n\n    for (var i = 0; i < moves.length; i++) {\n        var bestMove = i;\n        for (var j = moves.length - 1; j > i; j--) {\n            if (moveScores[j] > moveScores[bestMove]) {\n                bestMove = j;\n            }\n        }\n        {\n            var tmpMove = moves[i];\n            moves[i] = moves[bestMove];\n            moves[bestMove] = tmpMove;\n            \n            var tmpScore = moveScores[i];\n            moveScores[i] = moveScores[bestMove];\n            moveScores[bestMove] = tmpScore;\n        }\n\n        if (!wasInCheck && !See(moves[i])) {\n            continue;\n        }\n\n        if (!MakeMove(moves[i])) {\n            continue;\n        }\n\n        var value = -QSearch(-beta, -alpha, ply - 1);\n        \n        UnmakeMove(moves[i]);\n        \n        if (value > realEval) {\n            if (value >= beta) \n                return value;\n            \n            if (value > alpha)\n                alpha = value;\n            \n            realEval = value;\n        }\n    }\n\n    /* Disable checks...  Too slow currently\n\n    if (ply == 0 && !wasInCheck) {\n        moves = new Array();\n        GenerateAllMoves(moves);\n\n        for (var i = 0; i < moves.length; i++) {\n            moveScores[i] = ScoreMove(moves[i]);\n        }\n\n        for (var i = 0; i < moves.length; i++) {\n            var bestMove = i;\n            for (var j = moves.length - 1; j > i; j--) {\n                if (moveScores[j] > moveScores[bestMove]) {\n                    bestMove = j;\n                }\n            }\n            {\n                var tmpMove = moves[i];\n                moves[i] = moves[bestMove];\n                moves[bestMove] = tmpMove;\n\n                var tmpScore = moveScores[i];\n                moveScores[i] = moveScores[bestMove];\n                moveScores[bestMove] = tmpScore;\n            }\n\n            if (!MakeMove(moves[i])) {\n                continue;\n            }\n            var checking = g_inCheck;\n            UnmakeMove(moves[i]);\n\n            if (!checking) {\n                continue;\n            }\n\n            if (!See(moves[i])) {\n                continue;\n            }\n            \n            MakeMove(moves[i]);\n\n            var value = -QSearch(-beta, -alpha, ply - 1);\n\n            UnmakeMove(moves[i]);\n\n            if (value > realEval) {\n                if (value >= beta)\n                    return value;\n\n                if (value > alpha)\n                    alpha = value;\n\n                realEval = value;\n            }\n        }\n    }\n    */\n\n    return realEval;\n}\n\nfunction StoreHash(value, flags, ply, move, depth) {\n\tif (value >= maxMateBuffer)\n\t\tvalue += depth;\n\telse if (value <= minMateBuffer)\n\t\tvalue -= depth;\n\tg_hashTable[g_hashKeyLow & g_hashMask] = new HashEntry(g_hashKeyHigh, value, flags, ply, move);\n}\n\nfunction IsHashMoveValid(hashMove) {\n    var from = hashMove & 0xFF;\n    var to = (hashMove >> 8) & 0xFF;\n    var ourPiece = g_board[from];\n    var pieceType = ourPiece & 0x7;\n    if (pieceType < piecePawn || pieceType > pieceKing) return false;\n    // Can\'t move a piece we don\'t control\n    if (g_toMove != (ourPiece & 0x8))\n        return false;\n    // Can\'t move to a square that has something of the same color\n    if (g_board[to] != 0 && (g_toMove == (g_board[to] & 0x8)))\n        return false;\n    if (pieceType == piecePawn) {\n        if (hashMove & moveflagEPC) {\n            return false;\n        }\n\n        // Valid moves are push, capture, double push, promotions\n        var dir = to - from;\n        if ((g_toMove == colorWhite) != (dir < 0))  {\n            // Pawns have to move in the right direction\n            return false;\n        }\n\n        var row = to & 0xF0;\n        if (((row == 0x90 && !g_toMove) ||\n             (row == 0x20 && g_toMove)) != (hashMove & moveflagPromotion)) {\n            // Handle promotions\n            return false;\n        }\n\n        if (dir == -16 || dir == 16) {\n            // White/Black push\n            return g_board[to] == 0;\n        } else if (dir == -15 || dir == -17 || dir == 15 || dir == 17) {\n            // White/Black capture\n            return g_board[to] != 0;\n        } else if (dir == -32) {\n            // Double white push\n            if (row != 0x60) return false;\n            if (g_board[to] != 0) return false;\n            if (g_board[from - 16] != 0) return false;\n        } else if (dir == 32) {\n            // Double black push\n            if (row != 0x50) return false;\n            if (g_board[to] != 0) return false;\n            if (g_board[from + 16] != 0) return false;\n        } else {\n            return false;\n        }\n\n        return true;\n    } else {\n        // This validates that this piece type can actually make the attack\n        if (hashMove >> 16) return false;\n        return IsSquareAttackableFrom(to, from);\n    }\n}\n\nfunction IsRepDraw() {\n    var stop = g_moveCount - 1 - g_move50;\n    stop = stop < 0 ? 0 : stop;\n    for (var i = g_moveCount - 5; i >= stop; i -= 2) {\n        if (g_repMoveStack[i] == g_hashKeyLow)\n            return true;\n    }\n    return false;\n}\n\nfunction MovePicker(hashMove, depth, killer1, killer2) {\n    this.hashMove = hashMove;\n    this.depth = depth;\n    this.killer1 = killer1;\n    this.killer2 = killer2;\n\n    this.moves = new Array();\n    this.losingCaptures = null;\n    this.moveCount = 0;\n    this.atMove = -1;\n    this.moveScores = null;\n    this.stage = 0;\n\n    this.nextMove = function () {\n        if (++this.atMove == this.moveCount) {\n            this.stage++;\n            if (this.stage == 1) {\n                if (this.hashMove != null && IsHashMoveValid(hashMove)) {\n                    this.moves[0] = hashMove;\n                    this.moveCount = 1;\n                }\n                if (this.moveCount != 1) {\n                    this.hashMove = null;\n                    this.stage++;\n                }\n            }\n\n            if (this.stage == 2) {\n                GenerateCaptureMoves(this.moves, null);\n                this.moveCount = this.moves.length;\n                this.moveScores = new Array(this.moveCount);\n                // Move ordering\n                for (var i = this.atMove; i < this.moveCount; i++) {\n                    var captured = g_board[(this.moves[i] >> 8) & 0xFF] & 0x7;\n                    var pieceType = g_board[this.moves[i] & 0xFF] & 0x7;\n                    this.moveScores[i] = (captured << 5) - pieceType;\n                }\n                // No moves, onto next stage\n                if (this.atMove == this.moveCount) this.stage++;\n            }\n\n            if (this.stage == 3) {\n                if (IsHashMoveValid(this.killer1) &&\n                    this.killer1 != this.hashMove) {\n                    this.moves[this.moves.length] = this.killer1;\n                    this.moveCount = this.moves.length;\n                } else {\n                    this.killer1 = 0;\n                    this.stage++;\n                }\n            }\n\n            if (this.stage == 4) {\n                if (IsHashMoveValid(this.killer2) &&\n                    this.killer2 != this.hashMove) {\n                    this.moves[this.moves.length] = this.killer2;\n                    this.moveCount = this.moves.length;\n                } else {\n                    this.killer2 = 0;\n                    this.stage++;\n                }\n            }\n\n            if (this.stage == 5) {\n                GenerateAllMoves(this.moves);\n                this.moveCount = this.moves.length;\n                // Move ordering\n                for (var i = this.atMove; i < this.moveCount; i++) this.moveScores[i] = ScoreMove(this.moves[i]);\n                // No moves, onto next stage\n                if (this.atMove == this.moveCount) this.stage++;\n            }\n\n            if (this.stage == 6) {\n                // Losing captures\n                if (this.losingCaptures != null) {\n                    for (var i = 0; i < this.losingCaptures.length; i++) {\n                        this.moves[this.moves.length] = this.losingCaptures[i];\n                    }\n                    for (var i = this.atMove; i < this.moveCount; i++) this.moveScores[i] = ScoreMove(this.moves[i]);\n                    this.moveCount = this.moves.length;\n                }\n                // No moves, onto next stage\n                if (this.atMove == this.moveCount) this.stage++;\n            }\n\n            if (this.stage == 7)\n                return 0;\n        }\n\n        var bestMove = this.atMove;\n        for (var j = this.atMove + 1; j < this.moveCount; j++) {\n            if (this.moveScores[j] > this.moveScores[bestMove]) {\n                bestMove = j;\n            }\n        }\n\n        if (bestMove != this.atMove) {\n            var tmpMove = this.moves[this.atMove];\n            this.moves[this.atMove] = this.moves[bestMove];\n            this.moves[bestMove] = tmpMove;\n\n            var tmpScore = this.moveScores[this.atMove];\n            this.moveScores[this.atMove] = this.moveScores[bestMove];\n            this.moveScores[bestMove] = tmpScore;\n        }\n\n        var candidateMove = this.moves[this.atMove];\n        if ((this.stage > 1 && candidateMove == this.hashMove) ||\n            (this.stage > 3 && candidateMove == this.killer1) ||\n            (this.stage > 4 && candidateMove == this.killer2)) {\n            return this.nextMove();\n        }\n\n        if (this.stage == 2 && !See(candidateMove)) {\n            if (this.losingCaptures == null) {\n                this.losingCaptures = new Array();\n            }\n            this.losingCaptures[this.losingCaptures.length] = candidateMove;\n            return this.nextMove();\n        }\n\n        return this.moves[this.atMove];\n    }\n}\n\nfunction AllCutNode(ply, depth, beta, allowNull) {\n    if (ply <= 0) {\n        return QSearch(beta - 1, beta, 0);\n    }\n\n    if ((g_nodeCount & 127) == 127) {\n        if ((new Date()).getTime() - g_startTime > g_timeout) {\n            // Time cutoff\n            g_searchValid = false;\n            return beta - 1;\n        }\n    }\n\n    g_nodeCount++;\n\n    if (IsRepDraw())\n        return 0;\n\n    // Mate distance pruning\n    if (minEval + depth >= beta)\n       return beta;\n\n    if (maxEval - (depth + 1) < beta)\n\treturn beta - 1;\n\n    var hashMove = null;\n    var hashNode = g_hashTable[g_hashKeyLow & g_hashMask];\n    if (hashNode != null && hashNode.lock == g_hashKeyHigh) {\n        hashMove = hashNode.bestMove;\n        if (hashNode.hashDepth >= ply) {\n            var hashValue = hashNode.value;\n\n            // Fixup mate scores\n            if (hashValue >= maxMateBuffer)\n\t\thashValue -= depth;\n            else if (hashValue <= minMateBuffer)\n                hashValue += depth;\n\n            if (hashNode.flags == hashflagExact)\n                return hashValue;\n            if (hashNode.flags == hashflagAlpha && hashValue < beta)\n                return hashValue;\n            if (hashNode.flags == hashflagBeta && hashValue >= beta)\n                return hashValue;\n        }\n    }\n\n    // TODO - positional gain?\n\n    if (!g_inCheck &&\n        allowNull &&\n        beta > minMateBuffer && \n        beta < maxMateBuffer) {\n        // Try some razoring\n        if (hashMove == null &&\n            ply < 4) {\n            var razorMargin = 2500 + 200 * ply;\n            if (g_baseEval < beta - razorMargin) {\n                var razorBeta = beta - razorMargin;\n                var v = QSearch(razorBeta - 1, razorBeta, 0);\n                if (v < razorBeta)\n                    return v;\n            }\n        }\n        \n        // TODO - static null move\n\n        // Null move\n        if (ply > 1 &&\n            g_baseEval >= beta - (ply >= 4 ? 2500 : 0) &&\n            // Disable null move if potential zugzwang (no big pieces)\n            (g_pieceCount[pieceBishop | g_toMove] != 0 ||\n             g_pieceCount[pieceKnight | g_toMove] != 0 ||\n             g_pieceCount[pieceRook | g_toMove] != 0 ||\n             g_pieceCount[pieceQueen | g_toMove] != 0)) {\n            var r = 3 + (ply >= 5 ? 1 : ply / 4);\n            if (g_baseEval - beta > 1500) r++;\n\n\t        g_toMove = 8 - g_toMove;\n\t        g_baseEval = -g_baseEval;\n\t        g_hashKeyLow ^= g_zobristBlackLow;\n\t        g_hashKeyHigh ^= g_zobristBlackHigh;\n\t\t\t\n\t        var value = -AllCutNode(ply - r, depth + 1, -(beta - 1), false);\n\n\t        g_hashKeyLow ^= g_zobristBlackLow;\n\t        g_hashKeyHigh ^= g_zobristBlackHigh;\n\t        g_toMove = 8 - g_toMove;\n\t        g_baseEval = -g_baseEval;\n\n            if (value >= beta)\n\t            return beta;\n        }\n    }\n\n    var moveMade = false;\n    var realEval = minEval - 1;\n    var inCheck = g_inCheck;\n\n    var movePicker = new MovePicker(hashMove, depth, g_killers[depth][0], g_killers[depth][1]);\n\n    for (;;) {\n        var currentMove = movePicker.nextMove();\n        if (currentMove == 0) {\n            break;\n        }\n\n        var plyToSearch = ply - 1;\n\n        if (!MakeMove(currentMove)) {\n            continue;\n        }\n\n        var value;\n        var doFullSearch = true;\n\n        if (g_inCheck) {\n            // Check extensions\n            plyToSearch++;\n        } else {\n            var reduced = plyToSearch - (movePicker.atMove > 14 ? 2 : 1);\n\n            // Futility pruning\n/*            if (movePicker.stage == 5 && !inCheck) {\n                if (movePicker.atMove >= (15 + (1 << (5 * ply) >> 2)) &&\n                    realEval > minMateBuffer) {\n                    UnmakeMove(currentMove);\n                    continue;\n                }\n\n                if (ply < 7) {\n                    var reducedPly = reduced <= 0 ? 0 : reduced;\n                    var futilityValue = -g_baseEval + (900 * (reducedPly + 2)) - (movePicker.atMove * 10);\n                    if (futilityValue < beta) {\n                        if (futilityValue > realEval) {\n                            realEval = futilityValue;\n                        }\n                        UnmakeMove(currentMove);\n                        continue;\n                    }\n                }\n            }*/\n\n            // Late move reductions\n            if (movePicker.stage == 5 && movePicker.atMove > 5 && ply >= 3) {\n                value = -AllCutNode(reduced, depth + 1, -(beta - 1), true);\n                doFullSearch = (value >= beta);\n            }\n        }\n\n        if (doFullSearch) {\n            value = -AllCutNode(plyToSearch, depth + 1, -(beta  - 1), true);\n        }\n\n        moveMade = true;\n\n        UnmakeMove(currentMove);\n\n        if (!g_searchValid) {\n            return beta - 1;\n        }\n\n        if (value > realEval) {\n            if (value >= beta) {\n\t\t\t\tvar histTo = (currentMove >> 8) & 0xFF;\n\t\t\t\tif (g_board[histTo] == 0) {\n\t\t\t\t    var histPiece = g_board[currentMove & 0xFF] & 0xF;\n\t\t\t\t    historyTable[histPiece][histTo] += ply * ply;\n\t\t\t\t    if (historyTable[histPiece][histTo] > 32767) {\n\t\t\t\t        historyTable[histPiece][histTo] >>= 1;\n\t\t\t\t    }\n\n\t\t\t\t    if (g_killers[depth][0] != currentMove) {\n\t\t\t\t        g_killers[depth][1] = g_killers[depth][0];\n\t\t\t\t        g_killers[depth][0] = currentMove;\n\t\t\t\t    }\n\t\t\t\t}\n\n                StoreHash(value, hashflagBeta, ply, currentMove, depth);\n                return value;\n            }\n\n            realEval = value;\n            hashMove = currentMove;\n        }\n    }\n\n    if (!moveMade) {\n        // If we have no valid moves it\'s either stalemate or checkmate\n        if (g_inCheck)\n            // Checkmate.\n            return minEval + depth;\n        else \n            // Stalemate\n            return 0;\n    }\n\n    StoreHash(realEval, hashflagAlpha, ply, hashMove, depth);\n    \n    return realEval;\n}\n\nfunction AlphaBeta(ply, depth, alpha, beta) {\n    if (ply <= 0) {\n        return QSearch(alpha, beta, 0);\n    }\n\n    g_nodeCount++;\n\n    if (depth > 0 && IsRepDraw())\n        return 0;\n\n    // Mate distance pruning\n    var oldAlpha = alpha;\n    alpha = alpha < minEval + depth ? alpha : minEval + depth;\n    beta = beta > maxEval - (depth + 1) ? beta : maxEval - (depth + 1);\n    if (alpha >= beta)\n       return alpha;\n\n    var hashMove = null;\n    var hashFlag = hashflagAlpha;\n    var hashNode = g_hashTable[g_hashKeyLow & g_hashMask];\n    if (hashNode != null && hashNode.lock == g_hashKeyHigh) {\n        hashMove = hashNode.bestMove;\n    }\n    \n    var inCheck = g_inCheck;\n\n    var moveMade = false;\n    var realEval = minEval;\n\n    var movePicker = new MovePicker(hashMove, depth, g_killers[depth][0], g_killers[depth][1]);\n\n    for (;;) {\n        var currentMove = movePicker.nextMove();\n        if (currentMove == 0) {\n            break;\n        }\n\n        var plyToSearch = ply - 1;\n\n        if (!MakeMove(currentMove)) {\n            continue;\n        }\n\n        if (g_inCheck) {\n            // Check extensions\n            plyToSearch++;\n        }\n\n        var value;\n        if (moveMade) {\n            value = -AllCutNode(plyToSearch, depth + 1, -alpha, true);\n            if (value > alpha) {\n                value = -AlphaBeta(plyToSearch, depth + 1, -beta, -alpha);\n            }\n        } else {\n            value = -AlphaBeta(plyToSearch, depth + 1, -beta, -alpha);\n        }\n\n        moveMade = true;\n\n        UnmakeMove(currentMove);\n\n        if (!g_searchValid) {\n            return alpha;\n        }\n\n        if (value > realEval) {\n            if (value >= beta) {\n                var histTo = (currentMove >> 8) & 0xFF;\n                if (g_board[histTo] == 0) {\n                    var histPiece = g_board[currentMove & 0xFF] & 0xF;\n                    historyTable[histPiece][histTo] += ply * ply;\n                    if (historyTable[histPiece][histTo] > 32767) {\n                        historyTable[histPiece][histTo] >>= 1;\n                    }\n\n                    if (g_killers[depth][0] != currentMove) {\n                        g_killers[depth][1] = g_killers[depth][0];\n                        g_killers[depth][0] = currentMove;\n                    }\n                }\n\n                StoreHash(value, hashflagBeta, ply, currentMove, depth);\n                return value;\n            }\n\n            if (value > oldAlpha) {\n                hashFlag = hashflagExact;\n                alpha = value;\n            }\n\n            realEval = value;\n            hashMove = currentMove;\n        }\n    }\n\n    if (!moveMade) {\n        // If we have no valid moves it\'s either stalemate or checkmate\n        if (inCheck) \n            // Checkmate.\n            return minEval + depth;\n        else \n            // Stalemate\n            return 0;\n    }\n\n    StoreHash(realEval, hashFlag, ply, hashMove, depth);\n    \n    return realEval;\n}\n\n// \n// Board code\n//\n\n// This somewhat funky scheme means that a piece is indexed by it\'s lower 4 bits when accessing in arrays.  The fifth bit (black bit)\n// is used to allow quick edge testing on the board.\nvar colorBlack = 0x10;\nvar colorWhite = 0x08;\n\nvar pieceEmpty = 0x00;\nvar piecePawn = 0x01;\nvar pieceKnight = 0x02;\nvar pieceBishop = 0x03;\nvar pieceRook = 0x04;\nvar pieceQueen = 0x05;\nvar pieceKing = 0x06;\n\nvar g_vectorDelta = new Array(256);\n\nvar g_bishopDeltas = [-15, -17, 15, 17];\nvar g_knightDeltas = [31, 33, 14, -14, -31, -33, 18, -18];\nvar g_rookDeltas = [-1, +1, -16, +16];\nvar g_queenDeltas = [-1, +1, -15, +15, -17, +17, -16, +16];\n\nvar g_castleRightsMask = [\n0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,\n0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,\n0, 0, 0, 0, 7,15,15,15, 3,15,15,11, 0, 0, 0, 0,\n0, 0, 0, 0,15,15,15,15,15,15,15,15, 0, 0, 0, 0,\n0, 0, 0, 0,15,15,15,15,15,15,15,15, 0, 0, 0, 0,\n0, 0, 0, 0,15,15,15,15,15,15,15,15, 0, 0, 0, 0,\n0, 0, 0, 0,15,15,15,15,15,15,15,15, 0, 0, 0, 0,\n0, 0, 0, 0,15,15,15,15,15,15,15,15, 0, 0, 0, 0,\n0, 0, 0, 0,15,15,15,15,15,15,15,15, 0, 0, 0, 0,\n0, 0, 0, 0,13,15,15,15,12,15,15,14, 0, 0, 0, 0,\n0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,\n0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];\n\nvar moveflagEPC = 0x2 << 16;\nvar moveflagCastleKing = 0x4 << 16;\nvar moveflagCastleQueen = 0x8 << 16;\nvar moveflagPromotion = 0x10 << 16;\nvar moveflagPromoteKnight = 0x20 << 16;\nvar moveflagPromoteQueen = 0x40 << 16;\nvar moveflagPromoteBishop = 0x80 << 16;\n\nfunction MT() {\n \tvar N = 624;\n\tvar M = 397;\n\tvar MAG01 = [0x0, 0x9908b0df];\n    \n    this.mt = new Array(N);\n    this.mti = N + 1;\n\n    this.setSeed = function()\n\t{\n\t\tvar a = arguments;\n\t\tswitch (a.length) {\n\t\tcase 1:\n\t\t\tif (a[0].constructor === Number) {\n\t\t\t\tthis.mt[0]= a[0];\n\t\t\t\tfor (var i = 1; i < N; ++i) {\n\t\t\t\t\tvar s = this.mt[i - 1] ^ (this.mt[i - 1] >>> 30);\n\t\t\t\t\tthis.mt[i] = ((1812433253 * ((s & 0xffff0000) >>> 16))\n\t\t\t\t\t\t\t<< 16)\n\t\t\t\t\t\t+ 1812433253 * (s & 0x0000ffff)\n\t\t\t\t\t\t+ i;\n\t\t\t\t}\n\t\t\t\tthis.mti = N;\n\t\t\t\treturn;\n\t\t\t}\n\n\t\t\tthis.setSeed(19650218);\n\n\t\t\tvar l = a[0].length;\n\t\t\tvar i = 1;\n\t\t\tvar j = 0;\n\n\t\t\tfor (var k = N > l ? N : l; k != 0; --k) {\n\t\t\t\tvar s = this.mt[i - 1] ^ (this.mt[i - 1] >>> 30)\n\t\t\t\tthis.mt[i] = (this.mt[i]\n\t\t\t\t\t\t^ (((1664525 * ((s & 0xffff0000) >>> 16)) << 16)\n\t\t\t\t\t\t\t+ 1664525 * (s & 0x0000ffff)))\n\t\t\t\t\t+ a[0][j]\n\t\t\t\t\t+ j;\n\t\t\t\tif (++i >= N) {\n\t\t\t\t\tthis.mt[0] = this.mt[N - 1];\n\t\t\t\t\ti = 1;\n\t\t\t\t}\n\t\t\t\tif (++j >= l) {\n\t\t\t\t\tj = 0;\n\t\t\t\t}\n\t\t\t}\n\n\t\t\tfor (var k = N - 1; k != 0; --k) {\n\t\t\t\tvar s = this.mt[i - 1] ^ (this.mt[i - 1] >>> 30);\n\t\t\t\tthis.mt[i] = (this.mt[i]\n\t\t\t\t\t\t^ (((1566083941 * ((s & 0xffff0000) >>> 16)) << 16)\n\t\t\t\t\t\t\t+ 1566083941 * (s & 0x0000ffff)))\n\t\t\t\t\t- i;\n\t\t\t\tif (++i >= N) {\n\t\t\t\t\tthis.mt[0] = this.mt[N-1];\n\t\t\t\t\ti = 1;\n\t\t\t\t}\n\t\t\t}\n\n\t\t\tthis.mt[0] = 0x80000000;\n\t\t\treturn;\n\t\tdefault:\n\t\t\tvar seeds = new Array();\n\t\t\tfor (var i = 0; i < a.length; ++i) {\n\t\t\t\tseeds.push(a[i]);\n\t\t\t}\n\t\t\tthis.setSeed(seeds);\n\t\t\treturn;\n\t\t}\n\t}\n\n    this.setSeed(0x1BADF00D);\n\n    this.next = function (bits)\n\t{\n\t\tif (this.mti >= N) {\n\t\t\tvar x = 0;\n\n\t\t\tfor (var k = 0; k < N - M; ++k) {\n\t\t\t\tx = (this.mt[k] & 0x80000000) | (this.mt[k + 1] & 0x7fffffff);\n\t\t\t\tthis.mt[k] = this.mt[k + M] ^ (x >>> 1) ^ MAG01[x & 0x1];\n\t\t\t}\n\t\t\tfor (var k = N - M; k < N - 1; ++k) {\n\t\t\t\tx = (this.mt[k] & 0x80000000) | (this.mt[k + 1] & 0x7fffffff);\n\t\t\t\tthis.mt[k] = this.mt[k + (M - N)] ^ (x >>> 1) ^ MAG01[x & 0x1];\n\t\t\t}\n\t\t\tx = (this.mt[N - 1] & 0x80000000) | (this.mt[0] & 0x7fffffff);\n\t\t\tthis.mt[N - 1] = this.mt[M - 1] ^ (x >>> 1) ^ MAG01[x & 0x1];\n\n\t\t\tthis.mti = 0;\n\t\t}\n\n\t\tvar y = this.mt[this.mti++];\n\t\ty ^= y >>> 11;\n\t\ty ^= (y << 7) & 0x9d2c5680;\n\t\ty ^= (y << 15) & 0xefc60000;\n\t\ty ^= y >>> 18;\n\t\treturn (y >>> (32 - bits)) & 0xFFFFFFFF;\n\t}\n}\n\n// Position variables\nvar g_board = new Array(256); // Sentinel 0x80, pieces are in low 4 bits, 0x8 for color, 0x7 bits for piece type\nvar g_toMove; // side to move, 0 or 8, 0 = black, 8 = white\nvar g_castleRights; // bitmask representing castling rights, 1 = wk, 2 = wq, 4 = bk, 8 = bq\nvar g_enPassentSquare;\nvar g_baseEval;\nvar g_hashKeyLow, g_hashKeyHigh;\nvar g_inCheck;\n\n// Utility variables\nvar g_moveCount = 0;\nvar g_moveUndoStack = new Array();\n\nvar g_move50 = 0;\nvar g_repMoveStack = new Array();\n\nvar g_hashSize = 1 << 22;\nvar g_hashMask = g_hashSize - 1;\nvar g_hashTable;\n\nvar g_killers;\nvar historyTable = new Array(32);\n\nvar g_zobristLow;\nvar g_zobristHigh;\nvar g_zobristBlackLow;\nvar g_zobristBlackHigh;\n\n// Evaulation variables\nvar g_mobUnit;\n\nvar hashflagAlpha = 1;\nvar hashflagBeta = 2;\nvar hashflagExact = 3;\n\nfunction HashEntry(lock, value, flags, hashDepth, bestMove, globalPly) {\n    this.lock = lock;\n    this.value = value;\n    this.flags = flags;\n    this.hashDepth = hashDepth;\n    this.bestMove = bestMove;\n}\n\nfunction MakeSquare(row, column) {\n    return ((row + 2) << 4) | (column + 4);\n}\n\nfunction MakeTable(table) {\n    var result = new Array(256);\n    for (var i = 0; i < 256; i++) {\n        result[i] = 0;\n    }\n    for (var row = 0; row < 8; row++) {\n        for (var col = 0; col < 8; col++) {\n            result[MakeSquare(row, col)] = table[row * 8 + col];\n        }\n    }\n    return result;\n}\n\nfunction ResetGame() {\n    g_killers = new Array(128);\n    for (var i = 0; i < 128; i++) {\n        g_killers[i] = [0, 0];\n    }\n\n    g_hashTable = new Array(g_hashSize);\n\n    for (var i = 0; i < 32; i++) {\n        historyTable[i] = new Array(256);\n        for (var j = 0; j < 256; j++)\n            historyTable[i][j] = 0;\n    }\n\n    var mt = new MT(0x1badf00d);\n\n    g_zobristLow = new Array(256);\n    g_zobristHigh = new Array(256);\n    for (var i = 0; i < 256; i++) {\n        g_zobristLow[i] = new Array(16);\n        g_zobristHigh[i] = new Array(16);\n        for (var j = 0; j < 16; j++) {\n            g_zobristLow[i][j] = mt.next(32);\n            g_zobristHigh[i][j] = mt.next(32);\n        }\n    }\n    g_zobristBlackLow = mt.next(32);\n    g_zobristBlackHigh = mt.next(32);\n\n    for (var row = 0; row < 8; row++) {\n        for (var col = 0; col < 8; col++) {\n            var square = MakeSquare(row, col);\n            flipTable[square] = MakeSquare(7 - row, col);\n        }\n    }\n\n    pieceSquareAdj[piecePawn] = MakeTable(pawnAdj);\n    pieceSquareAdj[pieceKnight] = MakeTable(knightAdj);\n    pieceSquareAdj[pieceBishop] = MakeTable(bishopAdj);\n    pieceSquareAdj[pieceRook] = MakeTable(rookAdj);\n    pieceSquareAdj[pieceQueen] = MakeTable(emptyAdj);\n    pieceSquareAdj[pieceKing] = MakeTable(kingAdj);\n\n    var pieceDeltas = [[], [], g_knightDeltas, g_bishopDeltas, g_rookDeltas, g_queenDeltas, g_queenDeltas];\n\n    for (var i = 0; i < 256; i++) {\n        g_vectorDelta[i] = new Object();\n        g_vectorDelta[i].delta = 0;\n        g_vectorDelta[i].pieceMask = new Array(2);\n        g_vectorDelta[i].pieceMask[0] = 0;\n        g_vectorDelta[i].pieceMask[1] = 0;\n    }\n    \n    // Initialize the vector delta table    \n    for (var row = 0; row < 0x80; row += 0x10) \n        for (var col = 0; col < 0x8; col++) {\n            var square = row | col;\n            \n            // Pawn moves\n            var index = square - (square - 17) + 128;\n            g_vectorDelta[index].pieceMask[colorWhite >> 3] |= (1 << piecePawn);\n            index = square - (square - 15) + 128;\n            g_vectorDelta[index].pieceMask[colorWhite >> 3] |= (1 << piecePawn);\n            \n            index = square - (square + 17) + 128;\n            g_vectorDelta[index].pieceMask[0] |= (1 << piecePawn);\n            index = square - (square + 15) + 128;\n            g_vectorDelta[index].pieceMask[0] |= (1 << piecePawn);\n            \n            for (var i = pieceKnight; i <= pieceKing; i++) {\n                for (var dir = 0; dir < pieceDeltas[i].length; dir++) {\n                    var target = square + pieceDeltas[i][dir];\n                    while (!(target & 0x88)) {\n                        index = square - target + 128;\n                        \n                        g_vectorDelta[index].pieceMask[colorWhite >> 3] |= (1 << i);\n                        g_vectorDelta[index].pieceMask[0] |= (1 << i);\n                        \n                        var flip = -1;\n                        if (square < target) \n                            flip = 1;\n                        \n                        if ((square & 0xF0) == (target & 0xF0)) {\n                            // On the same row\n                            g_vectorDelta[index].delta = flip * 1;\n                        } else if ((square & 0x0F) == (target & 0x0F)) {\n                            // On the same column\n                            g_vectorDelta[index].delta = flip * 16;\n                        } else if ((square % 15) == (target % 15)) {\n                            g_vectorDelta[index].delta = flip * 15;\n                        } else if ((square % 17) == (target % 17)) {\n                            g_vectorDelta[index].delta = flip * 17;\n                        }\n\n                        if (i == pieceKnight) {\n                            g_vectorDelta[index].delta = pieceDeltas[i][dir];\n                            break;\n                        }\n\n                        if (i == pieceKing)\n                            break;\n\n                        target += pieceDeltas[i][dir];\n                    }\n                }\n            }\n        }\n\n    InitializeEval();\n    InitializeFromFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");\n}\n\nfunction InitializeEval() {\n    g_mobUnit = new Array(2);\n    for (var i = 0; i < 2; i++) {\n        g_mobUnit[i] = new Array();\n        var enemy = i == 0 ? 0x10 : 8;\n        var friend = i == 0 ? 8 : 0x10;\n        g_mobUnit[i][0] = 1;\n        g_mobUnit[i][0x80] = 0;\n        g_mobUnit[i][enemy | piecePawn] = 1;\n        g_mobUnit[i][enemy | pieceBishop] = 2;\n        g_mobUnit[i][enemy | pieceKnight] = 2;\n        g_mobUnit[i][enemy | pieceRook] = 4;\n        g_mobUnit[i][enemy | pieceQueen] = 6;\n        g_mobUnit[i][enemy | pieceKing] = 6;\n        g_mobUnit[i][friend | piecePawn] = 0;\n        g_mobUnit[i][friend | pieceBishop] = 0;\n        g_mobUnit[i][friend | pieceKnight] = 0;\n        g_mobUnit[i][friend | pieceRook] = 0;\n        g_mobUnit[i][friend | pieceQueen] = 0;\n        g_mobUnit[i][friend | pieceKing] = 0;\n    }\n}\n\nfunction SetHash() {\n    var result = new Object();\n    result.hashKeyLow = 0;\n    result.hashKeyHigh = 0;\n\n    for (var i = 0; i < 256; i++) {\n        var piece = g_board[i];\n        if (piece & 0x18) {\n            result.hashKeyLow ^= g_zobristLow[i][piece & 0xF]\n            result.hashKeyHigh ^= g_zobristHigh[i][piece & 0xF]\n        }\n    }\n\n    if (!g_toMove) {\n        result.hashKeyLow ^= g_zobristBlackLow;\n        result.hashKeyHigh ^= g_zobristBlackHigh;\n    }\n\n    return result;\n}\n\nfunction InitializeFromFen(fen) {\n    var chunks = fen.split(\' \');\n    \n    for (var i = 0; i < 256; i++) \n        g_board[i] = 0x80;\n    \n    var row = 0;\n    var col = 0;\n    \n    var pieces = chunks[0];\n    for (var i = 0; i < pieces.length; i++) {\n        var c = pieces.charAt(i);\n        \n        if (c == \'/\') {\n            row++;\n            col = 0;\n        }\n        else {\n            if (c >= \'0\' && c <= \'9\') {\n                for (var j = 0; j < parseInt(c); j++) {\n                    g_board[MakeSquare(row, col)] = 0;\n                    col++;\n                }\n            }\n            else {\n                var isBlack = c >= \'a\' && c <= \'z\';\n                var piece = isBlack ? colorBlack : colorWhite;\n                if (!isBlack) \n                    c = pieces.toLowerCase().charAt(i);\n                switch (c) {\n                    case \'p\':\n                        piece |= piecePawn;\n                        break;\n                    case \'b\':\n                        piece |= pieceBishop;\n                        break;\n                    case \'n\':\n                        piece |= pieceKnight;\n                        break;\n                    case \'r\':\n                        piece |= pieceRook;\n                        break;\n                    case \'q\':\n                        piece |= pieceQueen;\n                        break;\n                    case \'k\':\n                        piece |= pieceKing;\n                        break;\n                }\n                \n                g_board[MakeSquare(row, col)] = piece;\n                col++;\n            }\n        }\n    }\n    \n    InitializePieceList();\n    \n    g_toMove = chunks[1].charAt(0) == \'w\' ? colorWhite : 0;\n    var them = 8 - g_toMove;\n    \n    g_castleRights = 0;\n    if (chunks[2].indexOf(\'K\') != -1) { \n        if (g_board[MakeSquare(7, 4)] != (pieceKing | colorWhite) ||\n            g_board[MakeSquare(7, 7)] != (pieceRook | colorWhite)) {\n            return \'Invalid FEN: White kingside castling not allowed\';\n        }\n        g_castleRights |= 1;\n    }\n    if (chunks[2].indexOf(\'Q\') != -1) {\n        if (g_board[MakeSquare(7, 4)] != (pieceKing | colorWhite) ||\n            g_board[MakeSquare(7, 0)] != (pieceRook | colorWhite)) {\n            return \'Invalid FEN: White queenside castling not allowed\';\n        }\n        g_castleRights |= 2;\n    }\n    if (chunks[2].indexOf(\'k\') != -1) {\n        if (g_board[MakeSquare(0, 4)] != (pieceKing | colorBlack) ||\n            g_board[MakeSquare(0, 7)] != (pieceRook | colorBlack)) {\n            return \'Invalid FEN: Black kingside castling not allowed\';\n        }\n        g_castleRights |= 4;\n    }\n    if (chunks[2].indexOf(\'q\') != -1) {\n        if (g_board[MakeSquare(0, 4)] != (pieceKing | colorBlack) ||\n            g_board[MakeSquare(0, 0)] != (pieceRook | colorBlack)) {\n            return \'Invalid FEN: Black queenside castling not allowed\';\n        }\n        g_castleRights |= 8;\n    }\n    \n    g_enPassentSquare = -1;\n    if (chunks[3].indexOf(\'-\') == -1) {\n\tvar col = chunks[3].charAt(0).charCodeAt() - \'a\'.charCodeAt();\n\tvar row = 8 - (chunks[3].charAt(1).charCodeAt() - \'0\'.charCodeAt());\n\tg_enPassentSquare = MakeSquare(row, col);\n    }\n\n    var hashResult = SetHash();\n    g_hashKeyLow = hashResult.hashKeyLow;\n    g_hashKeyHigh = hashResult.hashKeyHigh;\n\n    g_baseEval = 0;\n    for (var i = 0; i < 256; i++) {\n        if (g_board[i] & colorWhite) {\n            g_baseEval += pieceSquareAdj[g_board[i] & 0x7][i];\n            g_baseEval += materialTable[g_board[i] & 0x7];\n        } else if (g_board[i] & colorBlack) {\n            g_baseEval -= pieceSquareAdj[g_board[i] & 0x7][flipTable[i]];\n            g_baseEval -= materialTable[g_board[i] & 0x7];\n        }\n    }\n    if (!g_toMove) g_baseEval = -g_baseEval;\n\n    g_move50 = 0;\n    g_inCheck = IsSquareAttackable(g_pieceList[(g_toMove | pieceKing) << 4], them);\n\n    // Check for king capture (invalid FEN)\n    if (IsSquareAttackable(g_pieceList[(them | pieceKing) << 4], g_toMove)) {\n        return \'Invalid FEN: Can capture king\';\n    }\n\n    // Checkmate/stalemate\n    if (GenerateValidMoves().length == 0) {\n        return g_inCheck ? \'Checkmate\' : \'Stalemate\';\n    } \n\n    return \'\';\n}\n\nvar g_pieceIndex = new Array(256);\nvar g_pieceList = new Array(2 * 8 * 16);\nvar g_pieceCount = new Array(2 * 8);\n\nfunction InitializePieceList() {\n    for (var i = 0; i < 16; i++) {\n        g_pieceCount[i] = 0;\n        for (var j = 0; j < 16; j++) {\n            // 0 is used as the terminator for piece lists\n            g_pieceList[(i << 4) | j] = 0;\n        }\n    }\n\n    for (var i = 0; i < 256; i++) {\n        g_pieceIndex[i] = 0;\n        if (g_board[i] & (colorWhite | colorBlack)) {\n\t\t\tvar piece = g_board[i] & 0xF;\n\n\t\t\tg_pieceList[(piece << 4) | g_pieceCount[piece]] = i;\n\t\t\tg_pieceIndex[i] = g_pieceCount[piece];\n\t\t\tg_pieceCount[piece]++;\n        }\n    }\n}\n\nfunction MakeMove(move){\n    var me = g_toMove >> 3;\n\tvar otherColor = 8 - g_toMove; \n    \n    var flags = move & 0xFF0000;\n    var to = (move >> 8) & 0xFF;\n    var from = move & 0xFF;\n    var captured = g_board[to];\n    var piece = g_board[from];\n    var epcEnd = to;\n\n    if (flags & moveflagEPC) {\n        epcEnd = me ? (to + 0x10) : (to - 0x10);\n        captured = g_board[epcEnd];\n        g_board[epcEnd] = pieceEmpty;\n    }\n\n    g_moveUndoStack[g_moveCount] = new UndoHistory(g_enPassentSquare, g_castleRights, g_inCheck, g_baseEval, g_hashKeyLow, g_hashKeyHigh, g_move50, captured);\n    g_moveCount++;\n\n    g_enPassentSquare = -1;\n\n    if (flags) {\n        if (flags & moveflagCastleKing) {\n            if (IsSquareAttackable(from + 1, otherColor) ||\n            \tIsSquareAttackable(from + 2, otherColor)) {\n                g_moveCount--;\n                return false;\n            }\n            \n            var rook = g_board[to + 1];\n            \n            g_hashKeyLow ^= g_zobristLow[to + 1][rook & 0xF];\n            g_hashKeyHigh ^= g_zobristHigh[to + 1][rook & 0xF];\n            g_hashKeyLow ^= g_zobristLow[to - 1][rook & 0xF];\n            g_hashKeyHigh ^= g_zobristHigh[to - 1][rook & 0xF];\n            \n            g_board[to - 1] = rook;\n            g_board[to + 1] = pieceEmpty;\n            \n            g_baseEval -= pieceSquareAdj[rook & 0x7][me == 0 ? flipTable[to + 1] : (to + 1)];\n            g_baseEval += pieceSquareAdj[rook & 0x7][me == 0 ? flipTable[to - 1] : (to - 1)];\n\n            var rookIndex = g_pieceIndex[to + 1];\n            g_pieceIndex[to - 1] = rookIndex;\n            g_pieceList[((rook & 0xF) << 4) | rookIndex] = to - 1;\n        } else if (flags & moveflagCastleQueen) {\n            if (IsSquareAttackable(from - 1, otherColor) ||\n            \tIsSquareAttackable(from - 2, otherColor)) {\n                g_moveCount--;\n                return false;\n            }\n            \n            var rook = g_board[to - 2];\n\n            g_hashKeyLow ^= g_zobristLow[to -2][rook & 0xF];\n            g_hashKeyHigh ^= g_zobristHigh[to - 2][rook & 0xF];\n            g_hashKeyLow ^= g_zobristLow[to + 1][rook & 0xF];\n            g_hashKeyHigh ^= g_zobristHigh[to + 1][rook & 0xF];\n            \n            g_board[to + 1] = rook;\n            g_board[to - 2] = pieceEmpty;\n            \n            g_baseEval -= pieceSquareAdj[rook & 0x7][me == 0 ? flipTable[to - 2] : (to - 2)];\n            g_baseEval += pieceSquareAdj[rook & 0x7][me == 0 ? flipTable[to + 1] : (to + 1)];\n\n            var rookIndex = g_pieceIndex[to - 2];\n            g_pieceIndex[to + 1] = rookIndex;\n            g_pieceList[((rook & 0xF) << 4) | rookIndex] = to + 1;\n        }\n    }\n\n    if (captured) {\n        // Remove our piece from the piece list\n        var capturedType = captured & 0xF;\n        g_pieceCount[capturedType]--;\n        var lastPieceSquare = g_pieceList[(capturedType << 4) | g_pieceCount[capturedType]];\n        g_pieceIndex[lastPieceSquare] = g_pieceIndex[epcEnd];\n        g_pieceList[(capturedType << 4) | g_pieceIndex[lastPieceSquare]] = lastPieceSquare;\n        g_pieceList[(capturedType << 4) | g_pieceCount[capturedType]] = 0;\n\n        g_baseEval += materialTable[captured & 0x7];\n        g_baseEval += pieceSquareAdj[captured & 0x7][me ? flipTable[epcEnd] : epcEnd];\n\n        g_hashKeyLow ^= g_zobristLow[epcEnd][capturedType];\n        g_hashKeyHigh ^= g_zobristHigh[epcEnd][capturedType];\n        g_move50 = 0;\n    } else if ((piece & 0x7) == piecePawn) {\n        var diff = to - from;\n        if (diff < 0) diff = -diff;\n        if (diff > 16) {\n            g_enPassentSquare = me ? (to + 0x10) : (to - 0x10);\n        }\n        g_move50 = 0;\n    }\n\n    g_hashKeyLow ^= g_zobristLow[from][piece & 0xF];\n    g_hashKeyHigh ^= g_zobristHigh[from][piece & 0xF];\n    g_hashKeyLow ^= g_zobristLow[to][piece & 0xF];\n    g_hashKeyHigh ^= g_zobristHigh[to][piece & 0xF];\n    g_hashKeyLow ^= g_zobristBlackLow;\n    g_hashKeyHigh ^= g_zobristBlackHigh;\n    \n    g_castleRights &= g_castleRightsMask[from] & g_castleRightsMask[to];\n\n    g_baseEval -= pieceSquareAdj[piece & 0x7][me == 0 ? flipTable[from] : from];\n    \n    // Move our piece in the piece list\n    g_pieceIndex[to] = g_pieceIndex[from];\n    g_pieceList[((piece & 0xF) << 4) | g_pieceIndex[to]] = to;\n\n    if (flags & moveflagPromotion) {\n        var newPiece = piece & (~0x7);\n        if (flags & moveflagPromoteKnight) \n            newPiece |= pieceKnight;\n        else if (flags & moveflagPromoteQueen) \n            newPiece |= pieceQueen;\n        else if (flags & moveflagPromoteBishop) \n            newPiece |= pieceBishop;\n        else \n            newPiece |= pieceRook;\n\n        g_hashKeyLow ^= g_zobristLow[to][piece & 0xF];\n        g_hashKeyHigh ^= g_zobristHigh[to][piece & 0xF];\n        g_board[to] = newPiece;\n        g_hashKeyLow ^= g_zobristLow[to][newPiece & 0xF];\n        g_hashKeyHigh ^= g_zobristHigh[to][newPiece & 0xF];\n        \n        g_baseEval += pieceSquareAdj[newPiece & 0x7][me == 0 ? flipTable[to] : to];\n        g_baseEval -= materialTable[piecePawn];\n        g_baseEval += materialTable[newPiece & 0x7];\n\n        var pawnType = piece & 0xF;\n        var promoteType = newPiece & 0xF;\n\n        g_pieceCount[pawnType]--;\n\n        var lastPawnSquare = g_pieceList[(pawnType << 4) | g_pieceCount[pawnType]];\n        g_pieceIndex[lastPawnSquare] = g_pieceIndex[to];\n        g_pieceList[(pawnType << 4) | g_pieceIndex[lastPawnSquare]] = lastPawnSquare;\n        g_pieceList[(pawnType << 4) | g_pieceCount[pawnType]] = 0;\n        g_pieceIndex[to] = g_pieceCount[promoteType];\n        g_pieceList[(promoteType << 4) | g_pieceIndex[to]] = to;\n        g_pieceCount[promoteType]++;\n    } else {\n        g_board[to] = g_board[from];\n        \n        g_baseEval += pieceSquareAdj[piece & 0x7][me == 0 ? flipTable[to] : to];\n    }\n    g_board[from] = pieceEmpty;\n\n    g_toMove = otherColor;\n    g_baseEval = -g_baseEval;\n    \n    if ((piece & 0x7) == pieceKing || g_inCheck) {\n        if (IsSquareAttackable(g_pieceList[(pieceKing | (8 - g_toMove)) << 4], otherColor)) {\n            UnmakeMove(move);\n            return false;\n        }\n    } else {\n        var kingPos = g_pieceList[(pieceKing | (8 - g_toMove)) << 4];\n        \n        if (ExposesCheck(from, kingPos)) {\n            UnmakeMove(move);\n            return false;\n        }\n        \n        if (epcEnd != to) {\n            if (ExposesCheck(epcEnd, kingPos)) {\n                UnmakeMove(move);\n                return false;\n            }\n        }\n    }\n    \n    g_inCheck = false;\n    \n    if (flags <= moveflagEPC) {\n        var theirKingPos = g_pieceList[(pieceKing | g_toMove) << 4];\n        \n        // First check if the piece we moved can attack the enemy king\n        g_inCheck = IsSquareAttackableFrom(theirKingPos, to);\n        \n        if (!g_inCheck) {\n            // Now check if the square we moved from exposes check on the enemy king\n            g_inCheck = ExposesCheck(from, theirKingPos);\n            \n            if (!g_inCheck) {\n                // Finally, ep. capture can cause another square to be exposed\n                if (epcEnd != to) {\n                    g_inCheck = ExposesCheck(epcEnd, theirKingPos);\n                }\n            }\n        }\n    }\n    else {\n        // Castle or promotion, slow check\n        g_inCheck = IsSquareAttackable(g_pieceList[(pieceKing | g_toMove) << 4], 8 - g_toMove);\n    }\n\n    g_repMoveStack[g_moveCount - 1] = g_hashKeyLow;\n    g_move50++;\n\n    return true;\n}\n\nfunction UnmakeMove(move){\n    g_toMove = 8 - g_toMove;\n    g_baseEval = -g_baseEval;\n    \n    g_moveCount--;\n    g_enPassentSquare = g_moveUndoStack[g_moveCount].ep;\n    g_castleRights = g_moveUndoStack[g_moveCount].castleRights;\n    g_inCheck = g_moveUndoStack[g_moveCount].inCheck;\n    g_baseEval = g_moveUndoStack[g_moveCount].baseEval;\n    g_hashKeyLow = g_moveUndoStack[g_moveCount].hashKeyLow;\n    g_hashKeyHigh = g_moveUndoStack[g_moveCount].hashKeyHigh;\n    g_move50 = g_moveUndoStack[g_moveCount].move50;\n    \n    var otherColor = 8 - g_toMove;\n    var me = g_toMove >> 3;\n    var them = otherColor >> 3;\n    \n    var flags = move & 0xFF0000;\n    var captured = g_moveUndoStack[g_moveCount].captured;\n    var to = (move >> 8) & 0xFF;\n    var from = move & 0xFF;\n    \n    var piece = g_board[to];\n    \n    if (flags) {\n        if (flags & moveflagCastleKing) {\n            var rook = g_board[to - 1];\n            g_board[to + 1] = rook;\n            g_board[to - 1] = pieceEmpty;\n\t\t\t\n            var rookIndex = g_pieceIndex[to - 1];\n            g_pieceIndex[to + 1] = rookIndex;\n            g_pieceList[((rook & 0xF) << 4) | rookIndex] = to + 1;\n        }\n        else if (flags & moveflagCastleQueen) {\n            var rook = g_board[to + 1];\n            g_board[to - 2] = rook;\n            g_board[to + 1] = pieceEmpty;\n\t\t\t\n            var rookIndex = g_pieceIndex[to + 1];\n            g_pieceIndex[to - 2] = rookIndex;\n            g_pieceList[((rook & 0xF) << 4) | rookIndex] = to - 2;\n        }\n    }\n    \n    if (flags & moveflagPromotion) {\n        piece = (g_board[to] & (~0x7)) | piecePawn;\n        g_board[from] = piece;\n\n        var pawnType = g_board[from] & 0xF;\n        var promoteType = g_board[to] & 0xF;\n\n        g_pieceCount[promoteType]--;\n\n        var lastPromoteSquare = g_pieceList[(promoteType << 4) | g_pieceCount[promoteType]];\n        g_pieceIndex[lastPromoteSquare] = g_pieceIndex[to];\n        g_pieceList[(promoteType << 4) | g_pieceIndex[lastPromoteSquare]] = lastPromoteSquare;\n        g_pieceList[(promoteType << 4) | g_pieceCount[promoteType]] = 0;\n        g_pieceIndex[to] = g_pieceCount[pawnType];\n        g_pieceList[(pawnType << 4) | g_pieceIndex[to]] = to;\n        g_pieceCount[pawnType]++;\n    }\n    else {\n        g_board[from] = g_board[to];\n    }\n\n    var epcEnd = to;\n    if (flags & moveflagEPC) {\n        if (g_toMove == colorWhite) \n            epcEnd = to + 0x10;\n        else \n            epcEnd = to - 0x10;\n        g_board[to] = pieceEmpty;\n    }\n    \n    g_board[epcEnd] = captured;\n\n\t// Move our piece in the piece list\n    g_pieceIndex[from] = g_pieceIndex[to];\n    g_pieceList[((piece & 0xF) << 4) | g_pieceIndex[from]] = from;\n\n    if (captured) {\n\t\t// Restore our piece to the piece list\n        var captureType = captured & 0xF;\n        g_pieceIndex[epcEnd] = g_pieceCount[captureType];\n        g_pieceList[(captureType << 4) | g_pieceCount[captureType]] = epcEnd;\n        g_pieceCount[captureType]++;\n    }\n}\n\nfunction ExposesCheck(from, kingPos){\n    var index = kingPos - from + 128;\n    // If a queen can\'t reach it, nobody can!\n    if ((g_vectorDelta[index].pieceMask[0] & (1 << (pieceQueen))) != 0) {\n        var delta = g_vectorDelta[index].delta;\n        var pos = kingPos + delta;\n        while (g_board[pos] == 0) pos += delta;\n        \n        var piece = g_board[pos];\n        if (((piece & (g_board[kingPos] ^ 0x18)) & 0x18) == 0)\n            return false;\n\n        // Now see if the piece can actually attack the king\n        var backwardIndex = pos - kingPos + 128;\n        return (g_vectorDelta[backwardIndex].pieceMask[(piece >> 3) & 1] & (1 << (piece & 0x7))) != 0;\n    }\n    return false;\n}\n\nfunction IsSquareOnPieceLine(target, from) {\n    var index = from - target + 128;\n    var piece = g_board[from];\n    return (g_vectorDelta[index].pieceMask[(piece >> 3) & 1] & (1 << (piece & 0x7))) ? true : false;\n}\n\nfunction IsSquareAttackableFrom(target, from){\n    var index = from - target + 128;\n    var piece = g_board[from];\n    if (g_vectorDelta[index].pieceMask[(piece >> 3) & 1] & (1 << (piece & 0x7))) {\n        // Yes, this square is pseudo-attackable.  Now, check for real attack\n\t\tvar inc = g_vectorDelta[index].delta;\n        do {\n\t\t\tfrom += inc;\n\t\t\tif (from == target)\n\t\t\t\treturn true;\n\t\t} while (g_board[from] == 0);\n    }\n    \n    return false;\n}\n\nfunction IsSquareAttackable(target, color) {\n\t// Attackable by pawns?\n\tvar inc = color ? -16 : 16;\n\tvar pawn = (color ? colorWhite : colorBlack) | 1;\n\tif (g_board[target - (inc - 1)] == pawn)\n\t\treturn true;\n\tif (g_board[target - (inc + 1)] == pawn)\n\t\treturn true;\n\t\n\t// Attackable by pieces?\n\tfor (var i = 2; i <= 6; i++) {\n        var index = (color | i) << 4;\n        var square = g_pieceList[index];\n\t\twhile (square != 0) {\n\t\t\tif (IsSquareAttackableFrom(target, square))\n\t\t\t\treturn true;\n\t\t\tsquare = g_pieceList[++index];\n\t\t}\n    }\n    return false;\n}\n\nfunction GenerateMove(from, to) {\n    return from | (to << 8);\n}\n\nfunction GenerateMove(from, to, flags){\n    return from | (to << 8) | flags;\n}\n\nfunction GenerateValidMoves() {\n    var moveList = new Array();\n    var allMoves = new Array();\n    GenerateCaptureMoves(allMoves, null);\n    GenerateAllMoves(allMoves);\n    \n    for (var i = allMoves.length - 1; i >= 0; i--) {\n        if (MakeMove(allMoves[i])) {\n            moveList[moveList.length] = allMoves[i];\n            UnmakeMove(allMoves[i]);\n        }\n    }\n    \n    return moveList;\n}\n\nfunction GenerateAllMoves(moveStack) {\n    var from, to, piece, pieceIdx;\n\n\t// Pawn quiet moves\n    pieceIdx = (g_toMove | 1) << 4;\n    from = g_pieceList[pieceIdx++];\n    while (from != 0) {\n        GeneratePawnMoves(moveStack, from);\n        from = g_pieceList[pieceIdx++];\n    }\n\n    // Knight quiet moves\n\tpieceIdx = (g_toMove | 2) << 4;\n\tfrom = g_pieceList[pieceIdx++];\n\twhile (from != 0) {\n\t\tto = from + 31; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 33; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 14; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 14; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 31; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 33; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 18; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 18; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tfrom = g_pieceList[pieceIdx++];\n\t}\n\n\t// Bishop quiet moves\n\tpieceIdx = (g_toMove | 3) << 4;\n\tfrom = g_pieceList[pieceIdx++];\n\twhile (from != 0) {\n\t\tto = from - 15; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to -= 15; }\n\t\tto = from - 17; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to -= 17; }\n\t\tto = from + 15; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to += 15; }\n\t\tto = from + 17; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to += 17; }\n\t\tfrom = g_pieceList[pieceIdx++];\n\t}\n\n\t// Rook quiet moves\n\tpieceIdx = (g_toMove | 4) << 4;\n\tfrom = g_pieceList[pieceIdx++];\n\twhile (from != 0) {\n\t\tto = from - 1; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to--; }\n\t\tto = from + 1; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to++; }\n\t\tto = from + 16; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to += 16; }\n\t\tto = from - 16; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to -= 16; }\n\t\tfrom = g_pieceList[pieceIdx++];\n\t}\n\t\n\t// Queen quiet moves\n\tpieceIdx = (g_toMove | 5) << 4;\n\tfrom = g_pieceList[pieceIdx++];\n\twhile (from != 0) {\n\t\tto = from - 15; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to -= 15; }\n\t\tto = from - 17; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to -= 17; }\n\t\tto = from + 15; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to += 15; }\n\t\tto = from + 17; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to += 17; }\n\t\tto = from - 1; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to--; }\n\t\tto = from + 1; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to++; }\n\t\tto = from + 16; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to += 16; }\n\t\tto = from - 16; while (g_board[to] == 0) { moveStack[moveStack.length] = GenerateMove(from, to); to -= 16; }\n\t\tfrom = g_pieceList[pieceIdx++];\n\t}\n\t\n\t// King quiet moves\n\t{\n\t\tpieceIdx = (g_toMove | 6) << 4;\n\t\tfrom = g_pieceList[pieceIdx];\n\t\tto = from - 15; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 17; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 15; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 17; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 1; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 1; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 16; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 16; if (g_board[to] == 0) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\t\n        if (!g_inCheck) {\n            var castleRights = g_castleRights;\n            if (!g_toMove) \n                castleRights >>= 2;\n            if (castleRights & 1) {\n                // Kingside castle\n                if (g_board[from + 1] == pieceEmpty && g_board[from + 2] == pieceEmpty) {\n                    moveStack[moveStack.length] = GenerateMove(from, from + 0x02, moveflagCastleKing);\n                }\n            }\n            if (castleRights & 2) {\n                // Queenside castle\n                if (g_board[from - 1] == pieceEmpty && g_board[from - 2] == pieceEmpty && g_board[from - 3] == pieceEmpty) {\n                    moveStack[moveStack.length] = GenerateMove(from, from - 0x02, moveflagCastleQueen);\n                }\n            }\n        }\n\t}\n}\n\nfunction GenerateCaptureMoves(moveStack, moveScores) {\n    var from, to, piece, pieceIdx;\n    var inc = (g_toMove == 8) ? -16 : 16;\n    var enemy = g_toMove == 8 ? 0x10 : 0x8;\n\n    // Pawn captures\n    pieceIdx = (g_toMove | 1) << 4;\n    from = g_pieceList[pieceIdx++];\n    while (from != 0) {\n        to = from + inc - 1;\n        if (g_board[to] & enemy) {\n            MovePawnTo(moveStack, from, to);\n        }\n\n        to = from + inc + 1;\n        if (g_board[to] & enemy) {\n            MovePawnTo(moveStack, from, to);\n        }\n\n        from = g_pieceList[pieceIdx++];\n    }\n\n    if (g_enPassentSquare != -1) {\n        var inc = (g_toMove == colorWhite) ? -16 : 16;\n        var pawn = g_toMove | piecePawn;\n\n        var from = g_enPassentSquare - (inc + 1);\n        if ((g_board[from] & 0xF) == pawn) {\n            moveStack[moveStack.length] = GenerateMove(from, g_enPassentSquare, moveflagEPC);\n        }\n\n        from = g_enPassentSquare - (inc - 1);\n        if ((g_board[from] & 0xF) == pawn) {\n            moveStack[moveStack.length] = GenerateMove(from, g_enPassentSquare, moveflagEPC);\n        }\n    }\n\n    // Knight captures\n\tpieceIdx = (g_toMove | 2) << 4;\n\tfrom = g_pieceList[pieceIdx++];\n\twhile (from != 0) {\n\t\tto = from + 31; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 33; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 14; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 14; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 31; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 33; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 18; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 18; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tfrom = g_pieceList[pieceIdx++];\n\t}\n\t\n\t// Bishop captures\n\tpieceIdx = (g_toMove | 3) << 4;\n\tfrom = g_pieceList[pieceIdx++];\n\twhile (from != 0) {\n\t\tto = from; do { to -= 15; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to -= 17; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to += 15; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to += 17; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tfrom = g_pieceList[pieceIdx++];\n\t}\n\t\n\t// Rook captures\n\tpieceIdx = (g_toMove | 4) << 4;\n\tfrom = g_pieceList[pieceIdx++];\n\twhile (from != 0) {\n\t\tto = from; do { to--; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to++; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to -= 16; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to += 16; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tfrom = g_pieceList[pieceIdx++];\n\t}\n\t\n\t// Queen captures\n\tpieceIdx = (g_toMove | 5) << 4;\n\tfrom = g_pieceList[pieceIdx++];\n\twhile (from != 0) {\n\t\tto = from; do { to -= 15; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to -= 17; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to += 15; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to += 17; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to--; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to++; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to -= 16; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from; do { to += 16; } while (g_board[to] == 0); if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tfrom = g_pieceList[pieceIdx++];\n\t}\n\t\n\t// King captures\n\t{\n\t\tpieceIdx = (g_toMove | 6) << 4;\n\t\tfrom = g_pieceList[pieceIdx];\n\t\tto = from - 15; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 17; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 15; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 17; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 1; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 1; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from - 16; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t\tto = from + 16; if (g_board[to] & enemy) moveStack[moveStack.length] = GenerateMove(from, to);\n\t}\n}\n\nfunction MovePawnTo(moveStack, start, square) {\n\tvar row = square & 0xF0;\n    if ((row == 0x90) || (row == 0x20)) {\n        moveStack[moveStack.length] = GenerateMove(start, square, moveflagPromotion | moveflagPromoteQueen);\n        moveStack[moveStack.length] = GenerateMove(start, square, moveflagPromotion | moveflagPromoteKnight);\n        moveStack[moveStack.length] = GenerateMove(start, square, moveflagPromotion | moveflagPromoteBishop);\n        moveStack[moveStack.length] = GenerateMove(start, square, moveflagPromotion);\n    }\n    else {\n        moveStack[moveStack.length] = GenerateMove(start, square, 0);\n    }\n}\n\nfunction GeneratePawnMoves(moveStack, from) {\n    var piece = g_board[from];\n    var color = piece & colorWhite;\n    var inc = (color == colorWhite) ? -16 : 16;\n    \n\t// Quiet pawn moves\n\tvar to = from + inc;\n\tif (g_board[to] == 0) {\n\t\tMovePawnTo(moveStack, from, to, pieceEmpty);\n\t\t\n\t\t// Check if we can do a 2 square jump\n\t\tif ((((from & 0xF0) == 0x30) && color != colorWhite) ||\n\t\t    (((from & 0xF0) == 0x80) && color == colorWhite)) {\n\t\t\tto += inc;\n\t\t\tif (g_board[to] == 0) {\n\t\t\t\tmoveStack[moveStack.length] = GenerateMove(from, to);\n\t\t\t}\t\t\t\t\n\t\t}\n\t}\n}\n\nfunction UndoHistory(ep, castleRights, inCheck, baseEval, hashKeyLow, hashKeyHigh, move50, captured) {\n    this.ep = ep;\n    this.castleRights = castleRights;\n    this.inCheck = inCheck;\n    this.baseEval = baseEval;\n    this.hashKeyLow = hashKeyLow;\n    this.hashKeyHigh = hashKeyHigh;\n    this.move50 = move50;\n    this.captured = captured;\n}\n\nvar g_seeValues = [0, 1, 3, 3, 5, 9, 900, 0,\n                    0, 1, 3, 3, 5, 9, 900, 0];\n\nfunction See(move) {\n    var from = move & 0xFF;\n    var to = (move >> 8) & 0xFF;\n\n    var fromPiece = g_board[from];\n\n    var fromValue = g_seeValues[fromPiece & 0xF];\n    var toValue = g_seeValues[g_board[to] & 0xF];\n\n    if (fromValue <= toValue) {\n        return true;\n    }\n\n    if (move >> 16) {\n        // Castles, promotion, ep are always good\n        return true;\n    }\n\n    var us = (fromPiece & colorWhite) ? colorWhite : 0;\n    var them = 8 - us;\n\n    // Pawn attacks \n    // If any opponent pawns can capture back, this capture is probably not worthwhile (as we must be using knight or above).\n    var inc = (fromPiece & colorWhite) ? -16 : 16; // Note: this is capture direction from to, so reversed from normal move direction\n    if (((g_board[to + inc + 1] & 0xF) == (piecePawn | them)) ||\n        ((g_board[to + inc - 1] & 0xF) == (piecePawn | them))) {\n        return false;\n    }\n\n    var themAttacks = new Array();\n\n    // Knight attacks \n    // If any opponent knights can capture back, and the deficit we have to make up is greater than the knights value, \n    // it\'s not worth it.  We can capture on this square again, and the opponent doesn\'t have to capture back. \n    var captureDeficit = fromValue - toValue;\n    SeeAddKnightAttacks(to, them, themAttacks);\n    if (themAttacks.length != 0 && captureDeficit > g_seeValues[pieceKnight]) {\n        return false;\n    }\n\n    // Slider attacks\n    g_board[from] = 0;\n    for (var pieceType = pieceBishop; pieceType <= pieceQueen; pieceType++) {\n        if (SeeAddSliderAttacks(to, them, themAttacks, pieceType)) {\n            if (captureDeficit > g_seeValues[pieceType]) {\n                g_board[from] = fromPiece;\n                return false;\n            }\n        }\n    }\n\n    // Pawn defenses \n    // At this point, we are sure we are making a "losing" capture.  The opponent can not capture back with a \n    // pawn.  They cannot capture back with a minor/major and stand pat either.  So, if we can capture with \n    // a pawn, it\'s got to be a winning or equal capture. \n    if (((g_board[to - inc + 1] & 0xF) == (piecePawn | us)) ||\n        ((g_board[to - inc - 1] & 0xF) == (piecePawn | us))) {\n        g_board[from] = fromPiece;\n        return true;\n    }\n\n    // King attacks\n    SeeAddSliderAttacks(to, them, themAttacks, pieceKing);\n\n    // Our attacks\n    var usAttacks = new Array();\n    SeeAddKnightAttacks(to, us, usAttacks);\n    for (var pieceType = pieceBishop; pieceType <= pieceKing; pieceType++) {\n        SeeAddSliderAttacks(to, us, usAttacks, pieceType);\n    }\n\n    g_board[from] = fromPiece;\n\n    // We are currently winning the amount of material of the captured piece, time to see if the opponent \n    // can get it back somehow.  We assume the opponent can capture our current piece in this score, which \n    // simplifies the later code considerably. \n    var seeValue = toValue - fromValue;\n\n    for (; ; ) {\n        var capturingPieceValue = 1000;\n        var capturingPieceIndex = -1;\n\n        // Find the least valuable piece of the opponent that can attack the square\n        for (var i = 0; i < themAttacks.length; i++) {\n            if (themAttacks[i] != 0) {\n                var pieceValue = g_seeValues[g_board[themAttacks[i]] & 0x7];\n                if (pieceValue < capturingPieceValue) {\n                    capturingPieceValue = pieceValue;\n                    capturingPieceIndex = i;\n                }\n            }\n        }\n\n        if (capturingPieceIndex == -1) {\n            // Opponent can\'t capture back, we win\n            return true;\n        }\n\n        // Now, if seeValue < 0, the opponent is winning.  If even after we take their piece, \n        // we can\'t bring it back to 0, then we have lost this battle. \n        seeValue += capturingPieceValue;\n        if (seeValue < 0) {\n            return false;\n        }\n\n        var capturingPieceSquare = themAttacks[capturingPieceIndex];\n        themAttacks[capturingPieceIndex] = 0;\n\n        // Add any x-ray attackers\n        SeeAddXrayAttack(to, capturingPieceSquare, us, usAttacks, themAttacks);\n\n        // Our turn to capture\n        capturingPieceValue = 1000;\n        capturingPieceIndex = -1;\n\n        // Find our least valuable piece that can attack the square\n        for (var i = 0; i < usAttacks.length; i++) {\n            if (usAttacks[i] != 0) {\n                var pieceValue = g_seeValues[g_board[usAttacks[i]] & 0x7];\n                if (pieceValue < capturingPieceValue) {\n                    capturingPieceValue = pieceValue;\n                    capturingPieceIndex = i;\n                }\n            }\n        }\n\n        if (capturingPieceIndex == -1) {\n            // We can\'t capture back, we lose :( \n            return false;\n        }\n\n        // Assume our opponent can capture us back, and if we are still winning, we can stand-pat \n        // here, and assume we\'ve won. \n        seeValue -= capturingPieceValue;\n        if (seeValue >= 0) {\n            return true;\n        }\n\n        capturingPieceSquare = usAttacks[capturingPieceIndex];\n        usAttacks[capturingPieceIndex] = 0;\n\n        // Add any x-ray attackers\n        SeeAddXrayAttack(to, capturingPieceSquare, us, usAttacks, themAttacks);\n    }\n}\n\nfunction SeeAddXrayAttack(target, square, us, usAttacks, themAttacks) {\n    var index = square - target + 128;\n    var delta = -g_vectorDelta[index].delta;\n    if (delta == 0)\n        return;\n    square += delta;\n    while (g_board[square] == 0) {\n        square += delta;\n    }\n\n    if ((g_board[square] & 0x18) && IsSquareOnPieceLine(target, square)) {\n        if ((g_board[square] & 8) == us) {\n            usAttacks[usAttacks.length] = square;\n        } else {\n            themAttacks[themAttacks.length] = square;\n        }\n    }\n}\n\n// target = attacking square, us = color of knights to look for, attacks = array to add squares to\nfunction SeeAddKnightAttacks(target, us, attacks) {\n    var pieceIdx = (us | pieceKnight) << 4;\n    var attackerSq = g_pieceList[pieceIdx++];\n\n    while (attackerSq != 0) {\n        if (IsSquareOnPieceLine(target, attackerSq)) {\n            attacks[attacks.length] = attackerSq;\n        }\n        attackerSq = g_pieceList[pieceIdx++];\n    }\n}\n\nfunction SeeAddSliderAttacks(target, us, attacks, pieceType) {\n    var pieceIdx = (us | pieceType) << 4;\n    var attackerSq = g_pieceList[pieceIdx++];\n    var hit = false;\n\n    while (attackerSq != 0) {\n        if (IsSquareAttackableFrom(target, attackerSq)) {\n            attacks[attacks.length] = attackerSq;\n            hit = true;\n        }\n        attackerSq = g_pieceList[pieceIdx++];\n    }\n\n    return hit;\n}\nfunction BuildPVMessage(bestMove, value, timeTaken, ply) {\n    var totalNodes = g_nodeCount + g_qNodeCount;\n    return "Ply:" + ply + " Score:" + value + " Nodes:" + totalNodes;\n}\n\nfunction FinishPlyCallback(bestMove, value, timeTaken, ply) {\n    var msg = BuildPVMessage(bestMove, value, timeTaken, ply);\n    \n    // This part triggers the Checkmate Alert\n    if (Math.abs(value) >= 30000) {\n        postMessage("message Checkmate! Game Over.");\n    }\n    \n    postMessage("pv " + msg);\n}\n\nfunction FinishMoveLocalTesting(bestMove, value, timeTaken, ply) {\n    if (bestMove != null) {\n        MakeMove(bestMove);\n        postMessage(FormatMove(bestMove));\n    }\n}\n\nvar needsReset = true;\nself.onmessage = function (e) {\n    if (e.data == "go" || needsReset) {\n        ResetGame();\n        needsReset = false;\n        if (e.data == "go") return;\n    }\n    if (e.data.match("^position") == "position") {\n        ResetGame();\n        var result = InitializeFromFen(e.data.substr(9, e.data.length - 9));\n        if (result.length != 0) {\n            postMessage("message " + result);\n        }\n    } else if (e.data.match("^search") == "search") {\n        g_timeout = parseInt(e.data.substr(7, e.data.length - 7));\n        Search(FinishPlyCallback, 99, FinishPlyCallback);\n    } else if (e.data.match("^analyze") == "analyze") {\n        Search(FinishPlyCallback, 99, null);\n    } else {\n        var move = GetMoveFromString(e.data);\n        if (move != null) {\n            MakeMove(move);\n        }\n    }\n}\n';
+</script>
 <script>
 const firebaseConfig={apiKey:"AIzaSyCcSVTifrJhzXvhQ4m1UyObtCKd8QnKEUw",authDomain:"assignments-de95a.firebaseapp.com",projectId:"assignments-de95a",storageBucket:"assignments-de95a.firebasestorage.app",messagingSenderId:"1088073398299",appId:"1:1088073398299:web:dab1f57ac1d63b10dba0be"};
 if(!firebase.apps.length) firebase.initializeApp(firebaseConfig);
@@ -1677,8 +3697,13 @@ var garboGen = 0;
 function ensureGarboWorker(){
   if(garboWorker) return garboWorker;
   try{
-    garboWorker = new Worker('garbochess-worker.js');
+    var src = (typeof window.__GARBO_SRC__ === 'string' ? window.__GARBO_SRC__ : '') +
+      "\n;self.onmessage=function(e){var d=e.data||{};if(d.cmd!=='analyze')return;try{ResetGame();var fen=d.fen||'';var result=InitializeFromFen(fen);if(result&&result.length){postMessage({ok:false,error:String(result)});return;}var depth=Math.min(8,Math.max(2,d.depth||5));g_timeout=d.timeout||80;Search(function(bestMove,value,timeTaken,ply){var uci=null,san=null;try{if(bestMove){uci=FormatMove(bestMove);san=GetMoveSAN(bestMove);}}catch(err){}var parts=fen.split(' ');var whiteToMove=parts[1]!=='b';var evalCp=typeof value==='number'?value:0;var cp=Math.round(evalCp/8);if(!whiteToMove)cp=-cp;postMessage({ok:true,uci:uci,san:san,cp:cp,raw:evalCp,ply:ply,ms:timeTaken});},depth,null);}catch(err){postMessage({ok:false,error:String(err&&err.message?err.message:err)});}};";
+    var blob = new Blob([src], {type: 'application/javascript'});
+    var url = URL.createObjectURL(blob);
+    garboWorker = new Worker(url);
   }catch(e){
+    console.warn('Garbo worker failed', e);
     garboWorker = null;
   }
   return garboWorker;
