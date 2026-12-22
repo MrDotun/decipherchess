@@ -1,0 +1,2236 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Improve Your Chess Calculation — Interactive Trainer</title>
+<style>
+  :root {
+    --bg: #f4f6f4;
+    --card: #ffffff;
+    --text: #1f2a1f;
+    --muted: #5f6b5f;
+    --green: #2e7d32;
+    --green-light: #b7e3a8;
+    --green-dark: #5e9e52;
+    --border: #dfe6df;
+    --board-max: 560px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  #app { max-width: 1120px; margin: 0 auto; padding: 12px; }
+
+  .topbar {
+    display: flex; align-items: center; gap: 10px;
+    margin-bottom: 10px;
+  }
+  .topbar h1 {
+    font-size: 1.05rem; margin: 0; line-height: 1.15;
+  }
+  .topbar .subtitle {
+    font-size: .72rem; color: var(--muted); margin-top: 2px;
+  }
+  .menu-btn {
+    width: 42px; height: 42px; border-radius: 10px;
+    border: none; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.08);
+    font-size: 1.3rem; cursor: pointer;
+  }
+  .title-wrap { flex: 1; min-width: 0; }
+  .level-badge {
+    background: #fff; color: var(--green);
+    border-radius: 99px; padding: 6px 10px;
+    font-size: .75rem; font-weight: 800;
+    box-shadow: 0 2px 8px rgba(0,0,0,.06);
+    white-space: nowrap;
+  }
+
+  .main-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  @media (min-width: 920px) {
+    .main-grid { grid-template-columns: minmax(320px, 560px) 1fr; align-items: start; }
+    .board-section { position: sticky; top: 12px; }
+  }
+
+  .player-info {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 4px; font-weight: 700; font-size: .9rem;
+  }
+  .player-info .rating {
+    font-weight: 500; font-size: .78rem; color: var(--muted);
+    background: #e9efe9; border-radius: 99px; padding: 2px 8px;
+  }
+
+  .board-wrap {
+    position: relative;
+    width: 100%;
+    max-width: var(--board-max);
+    aspect-ratio: 1 / 1;
+    margin: 0 auto;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 8px 26px rgba(0,0,0,.16);
+    background: var(--green-dark);
+    touch-action: manipulation;
+  }
+  .board { position: absolute; inset: 0; }
+  .squares {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+    width: 100%; height: 100%;
+  }
+  .square {
+    position: relative;
+    display: flex; align-items: center; justify-content: center;
+    user-select: none; cursor: pointer;
+  }
+  .square.light { background: var(--green-light); }
+  .square.dark { background: var(--green-dark); }
+
+  .square .coord {
+    position: absolute; font-size: 9px; font-weight: 800;
+    opacity: .55; pointer-events: none; z-index: 3;
+  }
+  .square .coord.rank { top: 2px; left: 3px; }
+  .square .coord.file { bottom: 1px; right: 3px; }
+
+  .square.last-move::before {
+    content: ""; position: absolute; inset: 0;
+    background: rgba(255, 235, 59, .38);
+    pointer-events: none; z-index: 1;
+  }
+  .square.selected::before {
+    content: ""; position: absolute; inset: 0;
+    background: rgba(46, 125, 50, .55);
+    pointer-events: none; z-index: 1;
+  }
+  .square.hint-from::before,
+  .square.hint-to::before {
+    content: ""; position: absolute; inset: 0;
+    background: rgba(25, 118, 210, .45);
+    pointer-events: none; z-index: 1;
+  }
+  .square.in-check::before {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(circle, rgba(211,47,47,.75), transparent 70%);
+    pointer-events: none; z-index: 1;
+  }
+  .square.book-highlight::before {
+    content: ""; position: absolute; inset: 4px;
+    border: 2px solid rgba(25, 118, 210, .35);
+    border-radius: 4px;
+    pointer-events: none; z-index: 2;
+  }
+  .square.legal::after {
+    content: ""; position: absolute;
+    width: 24%; height: 24%; border-radius: 50%;
+    background: rgba(20, 60, 20, .38);
+    pointer-events: none; z-index: 2;
+  }
+  .square.legal-capture::after {
+    content: ""; position: absolute;
+    width: 84%; height: 84%; border-radius: 50%;
+    border: 4px solid rgba(20, 60, 20, .38);
+    background: transparent;
+    pointer-events: none; z-index: 2;
+  }
+
+  .pieces { position: absolute; inset: 0; pointer-events: none; z-index: 4; }
+  .piece {
+    position: absolute;
+    width: 12.5%; height: 12.5%;
+    left: 0; top: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: calc(var(--sq, 60px) * 0.82);
+    line-height: 1;
+    transform: translate(calc(var(--c) * 100%), calc(var(--r) * 100%));
+    transition: transform .28s cubic-bezier(.2,.8,.2,1), opacity .25s, scale .25s;
+    will-change: transform;
+    font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif;
+  }
+  .piece.w {
+    color: #fff;
+    text-shadow:
+      0 0 2px #000, 0 1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 -1px 0 #000,
+      0 3px 5px rgba(0,0,0,.35);
+  }
+  .piece.b {
+    color: #1a1a1a;
+    text-shadow:
+      0 0 2px #fff, 0 1px 0 #fff, 1px 0 0 #fff, -1px 0 0 #fff, 0 -1px 0 #fff,
+      0 3px 5px rgba(0,0,0,.35);
+  }
+  .piece.selected, .piece.moving { z-index: 20; }
+  .piece.captured { opacity: 0; scale: .4; }
+  .piece.new { animation: popIn .28s ease; }
+  @keyframes popIn {
+    from { opacity: 0; scale: .6; }
+    to { opacity: 1; scale: 1; }
+  }
+
+  .arrows {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    pointer-events: none; overflow: visible; z-index: 5;
+  }
+
+  .controls {
+    display: flex; gap: 8px; justify-content: center;
+    flex-wrap: wrap; margin: 12px 0 4px;
+  }
+  button {
+    border: none; border-radius: 10px;
+    padding: 10px 14px;
+    font-weight: 700; font-size: .85rem;
+    background: #fff; color: var(--text);
+    box-shadow: 0 2px 8px rgba(0,0,0,.08);
+    cursor: pointer;
+    transition: transform .08s ease, box-shadow .15s ease;
+  }
+  button:active { transform: scale(.97); }
+  button.primary { background: var(--green); color: #fff; }
+  button.ghost { background: #e9efe9; box-shadow: none; }
+
+  .turn-line {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: .78rem; color: var(--muted);
+    padding: 4px 6px 0;
+  }
+  .turn-line strong { color: var(--text); }
+
+  .panel-section { min-width: 0; }
+
+  .timer-card {
+    background: #fff; border-radius: 14px;
+    padding: 12px 14px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.07);
+    margin-bottom: 12px;
+  }
+  .timer-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .timer-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 800; }
+  .timer-display {
+    font-size: 2rem; font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .timer-bar {
+    height: 8px; background: #e0e8e0; border-radius: 99px;
+    overflow: hidden; margin: 10px 0 8px;
+  }
+  #timerFill {
+    height: 100%; width: 100%;
+    background: var(--green);
+    transition: width .3s linear, background .3s ease;
+  }
+  #timerToggle { width: 100%; }
+
+  .tabs {
+    display: flex; gap: 4px;
+    background: #e8efe8; padding: 4px; border-radius: 12px;
+    margin-bottom: 10px;
+  }
+  .tabs button {
+    flex: 1; background: transparent; box-shadow: none;
+    padding: 8px 6px; font-size: .82rem;
+  }
+  .tabs button.active {
+    background: #fff;
+    box-shadow: 0 1px 5px rgba(0,0,0,.1);
+  }
+
+  .tab-content {
+    display: none;
+    background: #fff; border-radius: 14px;
+    padding: 14px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.07);
+    font-size: .92rem;
+    line-height: 1.45;
+  }
+  .tab-content.active { display: block; }
+  .tab-content h2 { margin: 0 0 4px; font-size: 1.1rem; }
+  .tab-content h3 { margin: 16px 0 8px; font-size: .92rem; }
+  .muted { color: var(--muted); font-size: .85rem; }
+
+  .task-box {
+    background: #f1f7f1;
+    border-left: 4px solid var(--green);
+    padding: 10px 12px;
+    border-radius: 8px;
+    margin: 10px 0;
+    font-size: .9rem;
+  }
+  .feedback {
+    margin: 12px 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: .88rem;
+    font-weight: 600;
+    background: #eef4ee;
+    color: var(--text);
+  }
+  .feedback.correct { background: #e3f3e4; color: #1b5e20; }
+  .feedback.warn { background: #fff3e0; color: #8a4b00; }
+  .feedback.info { background: #e8f1fb; color: #0d47a1; }
+
+  .variation-list { display: grid; gap: 6px; }
+  .variation-btn {
+    text-align: left;
+    background: #f4f7f4;
+    box-shadow: none;
+    padding: 8px 10px;
+    font-weight: 600;
+    font-size: .84rem;
+    border-radius: 8px;
+  }
+  .variation-btn span { color: var(--muted); font-weight: 500; }
+
+  .moves-list {
+    display: flex; flex-wrap: wrap; gap: 5px;
+    margin: 6px 0;
+  }
+  .move-btn {
+    padding: 5px 8px;
+    border-radius: 7px;
+    background: #f0f4f0;
+    box-shadow: none;
+    font-size: .82rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .move-btn.active { background: var(--green); color: #fff; }
+  .deviation { color: #8a4b00; font-size: .82rem; font-weight: 700; }
+
+  .form-group { margin-bottom: 10px; }
+  .form-group label {
+    display: block; font-size: .78rem; font-weight: 800;
+    color: var(--muted); margin-bottom: 4px;
+    text-transform: uppercase; letter-spacing: .04em;
+  }
+  textarea, input[type="number"], input[type="text"] {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font: inherit;
+    font-size: .85rem;
+    background: #fbfdfb;
+    color: var(--text);
+  }
+  textarea { resize: vertical; }
+
+  .drawer {
+    position: fixed; top: 0; left: -320px;
+    width: 300px; max-width: 86vw; height: 100%;
+    background: #fff; z-index: 100;
+    transition: left .25s ease;
+    padding: 16px; overflow: auto;
+    box-shadow: 6px 0 24px rgba(0,0,0,.22);
+  }
+  .drawer.open { left: 0; }
+  .drawer-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.35);
+    z-index: 90; opacity: 0; pointer-events: none;
+    transition: opacity .2s;
+  }
+  .drawer-overlay.open { opacity: 1; pointer-events: auto; }
+  .drawer h2 { font-size: 1.05rem; margin: 0 0 4px; }
+  .drawer h3 {
+    font-size: .8rem; text-transform: uppercase; letter-spacing: .05em;
+    color: var(--muted); margin: 16px 0 6px;
+  }
+  .drawer-item {
+    display: flex; justify-content: space-between; align-items: center;
+    width: 100%; text-align: left;
+    background: #f4f7f4; box-shadow: none;
+    padding: 8px 10px; margin-bottom: 5px;
+    font-size: .84rem; font-weight: 600;
+  }
+  .level-tag {
+    background: #e3eee3; color: #1b5e20;
+    border-radius: 99px; padding: 2px 7px;
+    font-size: .68rem; font-weight: 800;
+  }
+  .chapter-list { font-size: .84rem; line-height: 1.5; padding-left: 18px; color: #334433; }
+
+  .promo-modal {
+    position: fixed; inset: 0; background: rgba(0,0,0,.5);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 200;
+  }
+  .promo-box {
+    background: #fff; padding: 14px; border-radius: 14px;
+    display: flex; gap: 8px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.3);
+  }
+  .promo-btn {
+    font-size: 2rem; width: 64px; height: 64px;
+    display: flex; align-items: center; justify-content: center;
+    padding: 0; border-radius: 12px;
+    background: #f1f6f1;
+  }
+  @media (max-width: 420px) {
+    .promo-btn { width: 54px; height: 54px; font-size: 1.7rem; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <button class="menu-btn" id="menuBtn" aria-label="Open menu">☰</button>
+    <div class="title-wrap">
+      <h1>Improve Your Chess Calculation</h1>
+      <div class="subtitle">The Ramesh Chess Course • Interactive companion</div>
+    </div>
+    <div class="level-badge" id="levelBadge">Level 1</div>
+  </header>
+
+  <main class="main-grid">
+    <section class="board-section">
+      <div class="player-info">
+        <span id="topPlayer">Black</span>
+        <span class="rating" id="topRating"></span>
+      </div>
+
+      <div class="board-wrap" id="boardWrap">
+        <div class="board" id="board">
+          <div class="squares" id="squares"></div>
+          <div class="pieces" id="pieces"></div>
+        </div>
+        <svg class="arrows" id="arrows" viewBox="0 0 800 800" preserveAspectRatio="none">
+          <defs id="arrowDefs"></defs>
+          <g id="arrowGroup"></g>
+        </svg>
+      </div>
+
+      <div class="player-info">
+        <span id="bottomPlayer">White</span>
+        <span class="rating" id="bottomRating"></span>
+      </div>
+
+      <div class="turn-line">
+        <span id="turnIndicator">White to move</span>
+        <span id="lastMoveBadge"></span>
+      </div>
+
+      <div class="controls">
+        <button id="hintBtn" class="ghost">💡 Hint</button>
+        <button id="solutionBtn" class="primary">▶ Solution</button>
+        <button id="undoBtn" class="ghost">↶ Undo</button>
+        <button id="resetBtn" class="ghost">↺ Reset</button>
+        <button id="flipBtn" class="ghost">⇅ Flip</button>
+      </div>
+    </section>
+
+    <section class="panel-section">
+      <div class="timer-card">
+        <div class="timer-top">
+          <div>
+            <div class="timer-label">Time to think</div>
+            <div class="timer-display" id="timerDisplay">02:00</div>
+          </div>
+          <div class="muted" style="text-align:right">
+            Book method:<br>calculate without moving
+          </div>
+        </div>
+        <div class="timer-bar"><div id="timerFill"></div></div>
+        <button id="timerToggle">Start Timer</button>
+      </div>
+
+      <div class="tabs">
+        <button data-tab="task" class="active">Task</button>
+        <button data-tab="moves">Moves</button>
+        <button data-tab="chapters">Chapters</button>
+        <button data-tab="custom">Custom</button>
+      </div>
+
+      <div class="tab-content active" id="tab-task"></div>
+      <div class="tab-content" id="tab-moves"></div>
+
+      <div class="tab-content" id="tab-chapters">
+        <h2>Book framework</h2>
+        <p class="muted">
+          This interactive demo follows the training structure of
+          <strong>Improve Your Chess Calculation</strong> by Ramesh RB.
+          The full book contains the complete explanations and many more exercises;
+          this page is an interactive companion, not a reproduction of the book text.
+        </p>
+        <h3>Chapters</h3>
+        <ol class="chapter-list">
+          <li>Dynamic and static positions</li>
+          <li>Calculation training with students</li>
+          <li>The analytical process</li>
+          <li>Forcing moves</li>
+          <li>Common mistakes chess players make while calculating variations</li>
+          <li>Improving calculation through solving studies</li>
+          <li>Chess improvement suggestions from a coach</li>
+        </ol>
+        <h3>How to train with this page</h3>
+        <ul class="chapter-list">
+          <li>Look at the position first: kings, pieces, pawns, material.</li>
+          <li>List candidate moves before calculating.</li>
+          <li>Do not move pieces on the board while calculating.</li>
+          <li>Use the timer, then press Hint or Solution to compare.</li>
+          <li>After checking, look for the exact moment your calculation went wrong.</li>
+        </ul>
+      </div>
+
+      <div class="tab-content" id="tab-custom">
+        <h2>Load a custom position</h2>
+        <div class="form-group">
+          <label for="customFen">FEN</label>
+          <textarea id="customFen" rows="3" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="customMoves">Solution moves (optional; UCI or SAN, separated by spaces/newlines)</label>
+          <textarea id="customMoves" rows="3" placeholder="e2e4 e7e5 g1f3"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="customTime">Time to think (seconds)</label>
+          <input id="customTime" type="number" value="180" min="10" max="3600">
+        </div>
+        <button id="loadCustomBtn" class="primary">Load Custom Position</button>
+        <p class="muted" style="margin-top:10px">
+          You can paste any legal FEN. If you provide a solution line, the Hint and
+          Solution buttons will work for it. Both UCI (e2e4) and SAN (Nf3) are accepted.
+        </p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="drawer-overlay" id="drawerOverlay"></div>
+<aside class="drawer" id="drawer">
+  <h2>Interactive companion</h2>
+  <p class="muted" style="font-size:.8rem">
+    Inspired by Ramesh RB’s <em>Improve Your Chess Calculation</em>.
+  </p>
+
+  <h3>Sample positions</h3>
+  <div id="drawerSamples"></div>
+
+  <h3>Quick tips</h3>
+  <ul class="chapter-list" style="font-size:.8rem">
+    <li>Use <strong>Hint</strong> only after serious calculation.</li>
+    <li>Use <strong>Solution</strong> to animate the main line.</li>
+    <li>Use <strong>Undo</strong> to compare alternatives.</li>
+    <li>Load your own FEN in the Custom tab.</li>
+  </ul>
+
+  <h3>Copyright note</h3>
+  <p class="muted" style="font-size:.78rem">
+    The original book text and full exercise set are copyrighted. This page contains
+    only a small demonstration set and a custom-position trainer.
+  </p>
+</aside>
+
+<script>
+/* =========================================================
+   1. CHESS ENGINE
+   ========================================================= */
+const GLYPHS = {
+  wK: "♔", wQ: "♕", wR: "♖", wB: "♗", wN: "♘", wP: "♙",
+  bK: "♚", bQ: "♛", bR: "♜", bB: "♝", bN: "♞", bP: "♟"
+};
+
+const DIRS = {
+  n: [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]],
+  b: [[-1,-1],[-1,1],[1,-1],[1,1]],
+  r: [[-1,0],[1,0],[0,-1],[0,1]],
+  q: [[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]],
+  k: [[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]]
+};
+
+function inBounds(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+function rcToSq(r, c) { return String.fromCharCode(97 + c) + (8 - r); }
+function sqToRC(sq) {
+  return { r: 8 - parseInt(sq[1], 10), c: sq.charCodeAt(0) - 97 };
+}
+
+function parseFEN(fen) {
+  const parts = fen.trim().split(/\s+/);
+  if (parts.length < 4) throw new Error("Invalid FEN");
+  const [placement, turn, castling, ep, half, full] = parts;
+  const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+  let id = 1;
+  const rows = placement.split("/");
+  if (rows.length !== 8) throw new Error("Invalid FEN rank count");
+
+  rows.forEach((row, r) => {
+    let c = 0;
+    for (const ch of row) {
+      if (/\d/.test(ch)) {
+        c += parseInt(ch, 10);
+      } else {
+        if (!/[prnbqkPRNBQK]/.test(ch)) throw new Error("Invalid piece in FEN");
+        const color = ch === ch.toUpperCase() ? "w" : "b";
+        const type = ch.toLowerCase();
+        if (c >= 8) throw new Error("FEN rank overflow");
+        board[r][c] = { id: "p" + (id++), type, color };
+        c++;
+      }
+    }
+    if (c !== 8) throw new Error("Invalid FEN rank width");
+  });
+
+  return {
+    board,
+    turn: turn === "b" ? "b" : "w",
+    castling: castling === "-" ? "" : castling,
+    ep: ep === "-" ? null : ep,
+    halfmove: parseInt(half || "0", 10) || 0,
+    fullmove: parseInt(full || "1", 10) || 1,
+    history: []
+  };
+}
+
+function isSquareAttacked(state, r, c, byColor) {
+  const board = state.board;
+
+  // Pawns
+  const pr = byColor === "w" ? r + 1 : r - 1;
+  for (const dc of [-1, 1]) {
+    const pc = c + dc;
+    if (inBounds(pr, pc)) {
+      const p = board[pr][pc];
+      if (p && p.color === byColor && p.type === "p") return true;
+    }
+  }
+
+  // Knights
+  for (const [dr, dc] of DIRS.n) {
+    const nr = r + dr, nc = c + dc;
+    if (inBounds(nr, nc)) {
+      const p = board[nr][nc];
+      if (p && p.color === byColor && p.type === "n") return true;
+    }
+  }
+
+  // King
+  for (const [dr, dc] of DIRS.k) {
+    const nr = r + dr, nc = c + dc;
+    if (inBounds(nr, nc)) {
+      const p = board[nr][nc];
+      if (p && p.color === byColor && p.type === "k") return true;
+    }
+  }
+
+  // Bishops / Queens
+  for (const [dr, dc] of DIRS.b) {
+    let nr = r + dr, nc = c + dc;
+    while (inBounds(nr, nc)) {
+      const p = board[nr][nc];
+      if (p) {
+        if (p.color === byColor && (p.type === "b" || p.type === "q")) return true;
+        break;
+      }
+      nr += dr; nc += dc;
+    }
+  }
+
+  // Rooks / Queens
+  for (const [dr, dc] of DIRS.r) {
+    let nr = r + dr, nc = c + dc;
+    while (inBounds(nr, nc)) {
+      const p = board[nr][nc];
+      if (p) {
+        if (p.color === byColor && (p.type === "r" || p.type === "q")) return true;
+        break;
+      }
+      nr += dr; nc += dc;
+    }
+  }
+
+  return false;
+}
+
+function findKing(state, color) {
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = state.board[r][c];
+      if (p && p.color === color && p.type === "k") return { r, c };
+    }
+  }
+  return null;
+}
+
+function isInCheck(state, color) {
+  const k = findKing(state, color);
+  if (!k) return false;
+  return isSquareAttacked(state, k.r, k.c, color === "w" ? "b" : "w");
+}
+
+function updateCastlingRights(state, move, piece) {
+  const remove = ch => { state.castling = state.castling.replace(ch, ""); };
+  const { from, to, captured } = move;
+
+  if (piece.type === "k") {
+    if (piece.color === "w") { remove("K"); remove("Q"); }
+    else { remove("k"); remove("q"); }
+  }
+
+  if (piece.type === "r") {
+    if (piece.color === "w") {
+      if (from.r === 7 && from.c === 0) remove("Q");
+      if (from.r === 7 && from.c === 7) remove("K");
+    } else {
+      if (from.r === 0 && from.c === 0) remove("q");
+      if (from.r === 0 && from.c === 7) remove("k");
+    }
+  }
+
+  if (captured && captured.type === "r") {
+    if (captured.color === "w") {
+      if (to.r === 7 && to.c === 0) remove("Q");
+      if (to.r === 7 && to.c === 7) remove("K");
+    } else {
+      if (to.r === 0 && to.c === 0) remove("q");
+      if (to.r === 0 && to.c === 7) remove("k");
+    }
+  }
+}
+
+function makeMove(state, move) {
+  const undo = {
+    board: state.board.map(row => row.slice()),
+    turn: state.turn,
+    castling: state.castling,
+    ep: state.ep,
+    halfmove: state.halfmove,
+    fullmove: state.fullmove,
+    move
+  };
+
+  const { from, to, piece } = move;
+
+  // En passant capture
+  if (move.flags.ep) {
+    state.board[from.r][to.c] = null;
+  }
+
+  // Remove captured piece on destination
+  state.board[to.r][to.c] = null;
+
+  // Move piece (promotion creates a new object, keeping the same id)
+  if (move.promotion) {
+    state.board[to.r][to.c] = { ...piece, type: move.promotion };
+  } else {
+    state.board[to.r][to.c] = piece;
+  }
+  state.board[from.r][from.c] = null;
+
+  // Castling rook
+  if (move.flags.castle === "K") {
+    const rook = state.board[from.r][7];
+    state.board[from.r][7] = null;
+    state.board[from.r][5] = rook;
+  } else if (move.flags.castle === "Q") {
+    const rook = state.board[from.r][0];
+    state.board[from.r][0] = null;
+    state.board[from.r][3] = rook;
+  }
+
+  updateCastlingRights(state, move, piece);
+
+  if (piece.type === "p" && Math.abs(to.r - from.r) === 2) {
+    state.ep = rcToSq((from.r + to.r) / 2, from.c);
+  } else {
+    state.ep = null;
+  }
+
+  if (piece.type === "p" || move.captured || move.flags.ep) state.halfmove = 0;
+  else state.halfmove++;
+
+  if (state.turn === "b") state.fullmove++;
+  state.turn = state.turn === "w" ? "b" : "w";
+
+  state.history.push(undo);
+  return undo;
+}
+
+function undoMove(state) {
+  const undo = state.history.pop();
+  if (!undo) return;
+  state.board = undo.board;
+  state.turn = undo.turn;
+  state.castling = undo.castling;
+  state.ep = undo.ep;
+  state.halfmove = undo.halfmove;
+  state.fullmove = undo.fullmove;
+}
+
+function generatePseudoMoves(state, color) {
+  const moves = [];
+  const board = state.board;
+
+  const add = (from, to, piece, opts = {}) => {
+    const captured = opts.captured !== undefined
+      ? opts.captured
+      : (board[to.r][to.c] || null);
+
+    const move = {
+      from, to, piece, captured,
+      promotion: opts.promotion || null,
+      flags: {
+        castle: opts.castle || null,
+        ep: opts.ep || false,
+        double: opts.double || false
+      }
+    };
+    move.uci = rcToSq(from.r, from.c) + rcToSq(to.r, to.c) + (move.promotion || "");
+    moves.push(move);
+  };
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const piece = board[r][c];
+      if (!piece || piece.color !== color) continue;
+      const type = piece.type;
+
+      if (type === "p") {
+        const dir = color === "w" ? -1 : 1;
+        const startR = color === "w" ? 6 : 1;
+        const promoR = color === "w" ? 0 : 7;
+        const oneR = r + dir;
+
+        if (inBounds(oneR, c) && !board[oneR][c]) {
+          if (oneR === promoR) {
+            for (const p of ["q", "r", "b", "n"]) {
+              add({ r, c }, { r: oneR, c }, piece, { promotion: p });
+            }
+          } else {
+            add({ r, c }, { r: oneR, c }, piece);
+            if (r === startR && !board[r + 2 * dir][c]) {
+              add({ r, c }, { r: r + 2 * dir, c }, piece, { double: true });
+            }
+          }
+        }
+
+        for (const dc of [-1, 1]) {
+          const nc = c + dc;
+          if (!inBounds(oneR, nc)) continue;
+          const target = board[oneR][nc];
+
+          if (target && target.color !== color) {
+            if (oneR === promoR) {
+              for (const p of ["q", "r", "b", "n"]) {
+                add({ r, c }, { r: oneR, c: nc }, piece, { promotion: p });
+              }
+            } else {
+              add({ r, c }, { r: oneR, c: nc }, piece);
+            }
+          } else if (!target && state.ep && rcToSq(oneR, nc) === state.ep) {
+            const epCaptured = board[r][nc];
+            if (epCaptured && epCaptured.type === "p" && epCaptured.color !== color) {
+              add({ r, c }, { r: oneR, c: nc }, piece, {
+                captured: epCaptured,
+                ep: true
+              });
+            }
+          }
+        }
+      }
+
+      else if (type === "n") {
+        for (const [dr, dc] of DIRS.n) {
+          const nr = r + dr, nc = c + dc;
+          if (!inBounds(nr, nc)) continue;
+          const t = board[nr][nc];
+          if (!t || t.color !== color) add({ r, c }, { r: nr, c: nc }, piece);
+        }
+      }
+
+      else if (type === "b" || type === "r" || type === "q") {
+        const dirs = type === "b" ? DIRS.b : type === "r" ? DIRS.r : DIRS.q;
+        for (const [dr, dc] of dirs) {
+          let nr = r + dr, nc = c + dc;
+          while (inBounds(nr, nc)) {
+            const t = board[nr][nc];
+            if (!t) {
+              add({ r, c }, { r: nr, c: nc }, piece);
+            } else {
+              if (t.color !== color) add({ r, c }, { r: nr, c: nc }, piece);
+              break;
+            }
+            nr += dr; nc += dc;
+          }
+        }
+      }
+
+      else if (type === "k") {
+        for (const [dr, dc] of DIRS.k) {
+          const nr = r + dr, nc = c + dc;
+          if (!inBounds(nr, nc)) continue;
+          const t = board[nr][nc];
+          if (!t || t.color !== color) add({ r, c }, { r: nr, c: nc }, piece);
+        }
+
+        // White castling
+        if (color === "w" && r === 7 && c === 4) {
+          if (state.castling.includes("K") &&
+              !board[7][5] && !board[7][6] &&
+              board[7][7] && board[7][7].type === "r" && board[7][7].color === "w") {
+            if (!isSquareAttacked(state, 7, 4, "b") &&
+                !isSquareAttacked(state, 7, 5, "b") &&
+                !isSquareAttacked(state, 7, 6, "b")) {
+              add({ r: 7, c: 4 }, { r: 7, c: 6 }, piece, { castle: "K" });
+            }
+          }
+          if (state.castling.includes("Q") &&
+              !board[7][3] && !board[7][2] && !board[7][1] &&
+              board[7][0] && board[7][0].type === "r" && board[7][0].color === "w") {
+            if (!isSquareAttacked(state, 7, 4, "b") &&
+                !isSquareAttacked(state, 7, 3, "b") &&
+                !isSquareAttacked(state, 7, 2, "b")) {
+              add({ r: 7, c: 4 }, { r: 7, c: 2 }, piece, { castle: "Q" });
+            }
+          }
+        }
+
+        // Black castling
+        if (color === "b" && r === 0 && c === 4) {
+          if (state.castling.includes("k") &&
+              !board[0][5] && !board[0][6] &&
+              board[0][7] && board[0][7].type === "r" && board[0][7].color === "b") {
+            if (!isSquareAttacked(state, 0, 4, "w") &&
+                !isSquareAttacked(state, 0, 5, "w") &&
+                !isSquareAttacked(state, 0, 6, "w")) {
+              add({ r: 0, c: 4 }, { r: 0, c: 6 }, piece, { castle: "K" });
+            }
+          }
+          if (state.castling.includes("q") &&
+              !board[0][3] && !board[0][2] && !board[0][1] &&
+              board[0][0] && board[0][0].type === "r" && board[0][0].color === "b") {
+            if (!isSquareAttacked(state, 0, 4, "w") &&
+                !isSquareAttacked(state, 0, 3, "w") &&
+                !isSquareAttacked(state, 0, 2, "w")) {
+              add({ r: 0, c: 4 }, { r: 0, c: 2 }, piece, { castle: "Q" });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return moves;
+}
+
+function generateLegalMoves(state, color = state.turn, fromSq = null) {
+  const pseudo = generatePseudoMoves(state, color);
+  const legal = [];
+
+  for (const m of pseudo) {
+    if (fromSq && rcToSq(m.from.r, m.from.c) !== fromSq) continue;
+    makeMove(state, m);
+    const ok = !isInCheck(state, color);
+    undoMove(state);
+    if (ok) legal.push(m);
+  }
+
+  return legal;
+}
+
+function hasAnyLegalMove(state, color) {
+  const pseudo = generatePseudoMoves(state, color);
+  for (const m of pseudo) {
+    makeMove(state, m);
+    const ok = !isInCheck(state, color);
+    undoMove(state);
+    if (ok) return true;
+  }
+  return false;
+}
+
+function isCheckmate(state) {
+  return isInCheck(state, state.turn) && !hasAnyLegalMove(state, state.turn);
+}
+
+function isStalemate(state) {
+  return !isInCheck(state, state.turn) && !hasAnyLegalMove(state, state.turn);
+}
+
+function moveToSAN(state, move) {
+  const piece = move.piece;
+  const isPawn = piece.type === "p";
+  const fromSq = rcToSq(move.from.r, move.from.c);
+  const toSq = rcToSq(move.to.r, move.to.c);
+  let san = "";
+
+  if (move.flags.castle === "K") {
+    san = "O-O";
+  } else if (move.flags.castle === "Q") {
+    san = "O-O-O";
+  } else {
+    if (!isPawn) {
+      san += piece.type.toUpperCase();
+
+      const all = generateLegalMoves(state, piece.color);
+      const others = all.filter(m =>
+        m.piece.type === piece.type &&
+        m.to.r === move.to.r &&
+        m.to.c === move.to.c &&
+        !(m.from.r === move.from.r && m.from.c === move.from.c)
+      );
+
+      if (others.length) {
+        const sameFile = others.some(m => m.from.c === move.from.c);
+        const sameRank = others.some(m => m.from.r === move.from.r);
+        if (!sameFile) san += fromSq[0];
+        else if (!sameRank) san += fromSq[1];
+        else san += fromSq;
+      }
+    }
+
+    if (move.captured) {
+      if (isPawn) san += fromSq[0];
+      san += "x";
+    }
+
+    san += toSq;
+    if (move.promotion) san += "=" + move.promotion.toUpperCase();
+  }
+
+  makeMove(state, move);
+  const opp = state.turn;
+  if (isInCheck(state, opp)) {
+    const any = hasAnyLegalMove(state, opp);
+    san += any ? "+" : "#";
+  }
+  undoMove(state);
+
+  return san;
+}
+
+function findMoveByUCI(state, uci) {
+  const moves = generateLegalMoves(state, state.turn);
+  return moves.find(m => m.uci === uci) || null;
+}
+
+function normalizeSAN(s) {
+  return s
+    .replace(/[!?]+/g, "")
+    .replace(/0/g, "O")
+    .replace(/[+#]/g, "")
+    .replace(/=([qrbn])/gi, (_, p) => "=" + p.toUpperCase());
+}
+
+function findMoveBySAN(state, san) {
+  const clean = normalizeSAN(san);
+  const moves = generateLegalMoves(state, state.turn);
+  for (const m of moves) {
+    const ms = normalizeSAN(moveToSAN(state, m));
+    if (ms === clean) return m;
+  }
+  return null;
+}
+
+/* =========================================================
+   2. SAMPLE EXERCISES
+   ========================================================= */
+const EXERCISES = [
+  {
+    id: "carlsen-mvl",
+    chapter: 1,
+    title: "Carlsen – Vachier-Lagrave",
+    subtitle: "chess24.com 2021 • Level 1",
+    level: 1,
+    time: 120,
+    white: "Magnus Carlsen",
+    whiteRating: "2862",
+    black: "Maxime Vachier-Lagrave",
+    blackRating: "2784",
+    fen: "3r3k/2R4p/4B3/8/r1p5/2P1BK2/1b4PP/8 w - - 0 34",
+    task: "White to move. Find the winning move.",
+    context:
+      "An online rapid game. The natural-looking 34.Bd4+? was played, but the book uses this position to show a study-like mating idea.",
+    arrows: [
+      { from: "c7", to: "c8", color: "green" },
+      { from: "e3", to: "d4", color: "blue" },
+      { from: "a4", to: "a8", color: "gray" }
+    ],
+    highlights: ["c7", "c8", "d8", "e3", "d4", "a4", "a8"],
+    solution: [
+      {
+        uci: "c7c8",
+        comment:
+          "34.Rc8! is the key move. It deflects the rook on d8 and prepares a mating net."
+      },
+      {
+        uci: "d8c8",
+        comment:
+          "After 34...Rxc8, the bishop on e3 delivers mate. If 34...Ra8, then 35.Rxa8 Rxa8 36.Bd4#."
+      },
+      {
+        uci: "e3d4",
+        comment:
+          "35.Bd4# — checkmate. The bishop covers h8 along the long diagonal, while the black rook and bishop are blocked from defending."
+      }
+    ],
+    variations: [
+      {
+        name: "34...Ra8",
+        moves: ["c7c8", "a4a8", "c8a8", "d8a8", "e3d4"],
+        note: "35.Rxa8 Rxa8 36.Bd4#."
+      },
+      {
+        name: "34.Bh6? Bxc3",
+        moves: ["e3h6", "b2c3"],
+        note: "Not the point; the bishop on h6 does not create a mating net."
+      },
+      {
+        name: "34.Bd4+? (played)",
+        moves: ["e3d4", "b2d4", "c3d4", "a4d4"],
+        note: "The game move allowed 34...Bxd4 35.cxd4 Rxd4, and the position became unclear."
+      }
+    ]
+  },
+  {
+    id: "darnstadt-schafer",
+    chapter: 1,
+    title: "Darnstädt – Schäfer",
+    subtitle: "Berlin 1993 • Level 3",
+    level: 3,
+    time: 360,
+    white: "Frank Darnstädt",
+    whiteRating: "2360",
+    black: "Markus Schäfer",
+    blackRating: "2455",
+    fen: "r1bq1b1Q/pp3kpp/5np1/3pp3/8/3B1P2/PP3P1P/R1B2RK1 b - - 0 16",
+    task: "Black to move. Find the prophylactic move that stops White’s attack.",
+    context:
+      "Black is under pressure on the kingside. The book highlights a pawn move that prevents White’s idea of Bxg6+ and changes the position immediately.",
+    arrows: [
+      { from: "e5", to: "e4", color: "blue" },
+      { from: "d3", to: "g6", color: "gray" },
+      { from: "f6", to: "h5", color: "gray" }
+    ],
+    highlights: ["e5", "e4", "d3", "g6", "f6", "h5"],
+    solution: [
+      {
+        uci: "e5e4",
+        comment:
+          "16...e4! — prophylaxis against 17.Bxg6+. The pawn attacks the bishop on d3 and the pawn on f3."
+      },
+      {
+        uci: "f3e4",
+        comment:
+          "17.fxe4. If 17.Bc2, then 17...Nh5–+; if 17.Be2!?, 17...Nh5! 18.Rd1 Be6! is strong for Black."
+      }
+    ],
+    variations: [
+      {
+        name: "17.Bc2 Nh5–+",
+        moves: ["e5e4", "d3c2", "f6h5"],
+        note: "Black shuts White’s queen out of the game."
+      },
+      {
+        name: "17.Be2!? Nh5! 18.Rd1 Be6!",
+        moves: ["e5e4", "d3e2", "f6h5", "f1d1", "c8e6"],
+        note: "A strong regrouping for Black."
+      }
+    ]
+  }
+];
+
+/* =========================================================
+   3. APP STATE & DOM
+   ========================================================= */
+const boardWrap = document.getElementById("boardWrap");
+const squaresContainer = document.getElementById("squares");
+const piecesContainer = document.getElementById("pieces");
+const arrowsSvg = document.getElementById("arrows");
+const arrowDefs = document.getElementById("arrowDefs");
+const arrowGroup = document.getElementById("arrowGroup");
+
+const topPlayerEl = document.getElementById("topPlayer");
+const bottomPlayerEl = document.getElementById("bottomPlayer");
+const topRatingEl = document.getElementById("topRating");
+const bottomRatingEl = document.getElementById("bottomRating");
+const turnIndicator = document.getElementById("turnIndicator");
+const lastMoveBadge = document.getElementById("lastMoveBadge");
+const levelBadge = document.getElementById("levelBadge");
+
+const timerDisplay = document.getElementById("timerDisplay");
+const timerFill = document.getElementById("timerFill");
+const timerToggle = document.getElementById("timerToggle");
+
+const tabTask = document.getElementById("tab-task");
+const tabMoves = document.getElementById("tab-moves");
+const tabChapters = document.getElementById("tab-chapters");
+const tabCustom = document.getElementById("tab-custom");
+
+const drawer = document.getElementById("drawer");
+const drawerOverlay = document.getElementById("drawerOverlay");
+const menuBtn = document.getElementById("menuBtn");
+const drawerSamples = document.getElementById("drawerSamples");
+
+let currentExercise = null;
+let initialFEN = "";
+let state = null;
+
+let flipped = false;
+let selectedSq = null;
+let legalMovesFromSelected = [];
+let lastMove = null;
+let hintSquares = null;
+let arrowsData = [];
+let highlightsData = [];
+
+let solution = [];
+let solutionSAN = [];
+let solutionIndex = 0;
+let onMainLine = true;
+let solutionPlaying = false;
+let playbackToken = 0;
+
+let pieceEls = new Map();
+let squareEls = new Map();
+
+let timerTotal = 0;
+let timerRemaining = 0;
+let timerRunning = false;
+let timerInterval = null;
+
+/* =========================================================
+   4. HELPERS: VISUAL COORDINATES
+   ========================================================= */
+function visualCoords(r, c) {
+  return {
+    vc: flipped ? 7 - c : c,
+    vr: flipped ? 7 - r : r
+  };
+}
+
+function visualToRC(vc, vr) {
+  return flipped
+    ? { r: 7 - vr, c: 7 - vc }
+    : { r: vr, c: vc };
+}
+
+function sqCenter(sq) {
+  const { r, c } = sqToRC(sq);
+  const { vc, vr } = visualCoords(r, c);
+  return { x: vc * 100 + 50, y: vr * 100 + 50 };
+}
+
+/* =========================================================
+   5. ARROWS
+   ========================================================= */
+const ARROW_COLORS = {
+  green: "#1b8a2f",
+  blue: "#1e88e5",
+  gray: "#5f6368",
+  red: "#d32f2f"
+};
+
+function setupArrowDefs() {
+  const ns = "http://www.w3.org/2000/svg";
+  Object.entries(ARROW_COLORS).forEach(([name, fill]) => {
+    const marker = document.createElementNS(ns, "marker");
+    marker.setAttribute("id", "arrow-" + name);
+    marker.setAttribute("markerUnits", "userSpaceOnUse");
+    marker.setAttribute("markerWidth", "70");
+    marker.setAttribute("markerHeight", "70");
+    marker.setAttribute("refX", "68");
+    marker.setAttribute("refY", "35");
+    marker.setAttribute("orient", "auto");
+    marker.setAttribute("viewBox", "0 0 70 70");
+
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M0,0 L70,35 L0,70 Z");
+    path.setAttribute("fill", fill);
+    marker.appendChild(path);
+    arrowDefs.appendChild(marker);
+  });
+}
+
+function drawArrow(fromSq, toSq, color) {
+  const ns = "http://www.w3.org/2000/svg";
+  const a = sqCenter(fromSq);
+  const b = sqCenter(toSq);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return;
+
+  const ux = dx / len;
+  const uy = dy / len;
+  const startOff = 34;
+  const endOff = 32;
+
+  const x1 = a.x + ux * startOff;
+  const y1 = a.y + uy * startOff;
+  const x2 = b.x - ux * endOff;
+  const y2 = b.y - uy * endOff;
+
+  const line = document.createElementNS(ns, "line");
+  line.setAttribute("x1", x1);
+  line.setAttribute("y1", y1);
+  line.setAttribute("x2", x2);
+  line.setAttribute("y2", y2);
+  line.setAttribute("stroke", ARROW_COLORS[color] || color);
+  line.setAttribute("stroke-width", "22");
+  line.setAttribute("stroke-linecap", "round");
+  line.setAttribute("opacity", "0.86");
+  line.setAttribute("marker-end", "url(#arrow-" + (ARROW_COLORS[color] ? color : "green") + ")");
+  arrowGroup.appendChild(line);
+}
+
+function renderArrows() {
+  arrowGroup.innerHTML = "";
+  arrowsData.forEach(a => drawArrow(a.from, a.to, a.color || "green"));
+  if (hintSquares) {
+    drawArrow(hintSquares.from, hintSquares.to, "blue");
+  }
+}
+
+/* =========================================================
+   6. BOARD RENDERING
+   ========================================================= */
+function renderSquares() {
+  squaresContainer.innerHTML = "";
+  squareEls.clear();
+
+  for (let vr = 0; vr < 8; vr++) {
+    for (let vc = 0; vc < 8; vc++) {
+      const { r, c } = visualToRC(vc, vr);
+      const sq = rcToSq(r, c);
+      const isDark = (c + (7 - r)) % 2 === 0;
+
+      const div = document.createElement("div");
+      div.className = "square " + (isDark ? "dark" : "light");
+      div.dataset.sq = sq;
+
+      if (vc === 0) {
+        const rankLabel = document.createElement("span");
+        rankLabel.className = "coord rank";
+        rankLabel.textContent = 8 - r;
+        div.appendChild(rankLabel);
+      }
+      if (vr === 7) {
+        const fileLabel = document.createElement("span");
+        fileLabel.className = "coord file";
+        fileLabel.textContent = String.fromCharCode(97 + c);
+        div.appendChild(fileLabel);
+      }
+
+      squaresContainer.appendChild(div);
+      squareEls.set(sq, div);
+    }
+  }
+}
+
+function clearPieceEls() {
+  pieceEls.forEach(el => el.remove());
+  pieceEls.clear();
+  piecesContainer.innerHTML = "";
+}
+
+function renderPieces() {
+  if (!state) return;
+  const currentIds = new Set();
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const p = state.board[r][c];
+      if (!p) continue;
+
+      currentIds.add(p.id);
+      const sq = rcToSq(r, c);
+      const { vc, vr } = visualCoords(r, c);
+
+      let el = pieceEls.get(p.id);
+      if (!el) {
+        el = document.createElement("div");
+        el.className = "piece " + p.color + " new";
+        el.dataset.id = p.id;
+        el.textContent = GLYPHS[p.color + p.type.toUpperCase()] || "";
+        el.style.setProperty("--c", vc);
+        el.style.setProperty("--r", vr);
+        piecesContainer.appendChild(el);
+        pieceEls.set(p.id, el);
+        setTimeout(() => el.classList.remove("new"), 340);
+      } else {
+        el.style.setProperty("--c", vc);
+        el.style.setProperty("--r", vr);
+        const glyph = GLYPHS[p.color + p.type.toUpperCase()] || "";
+        if (el.textContent !== glyph) el.textContent = glyph;
+      }
+
+      el.classList.toggle("selected", selectedSq === sq);
+    }
+  }
+
+  for (const [id, el] of Array.from(pieceEls.entries())) {
+    if (!currentIds.has(id)) {
+      el.classList.add("captured");
+      pieceEls.delete(id);
+      setTimeout(() => el.remove(), 340);
+    }
+  }
+}
+
+function updateSquareHighlights() {
+  if (!state) return;
+
+  squareEls.forEach(el => {
+    el.classList.remove(
+      "selected", "last-move", "legal", "legal-capture",
+      "hint-from", "hint-to", "in-check", "book-highlight"
+    );
+  });
+
+  if (state.history.length === 0 && !solutionPlaying) {
+    highlightsData.forEach(sq => squareEls.get(sq)?.classList.add("book-highlight"));
+  }
+
+  if (lastMove) {
+    squareEls.get(rcToSq(lastMove.from.r, lastMove.from.c))?.classList.add("last-move");
+    squareEls.get(rcToSq(lastMove.to.r, lastMove.to.c))?.classList.add("last-move");
+  }
+
+  if (selectedSq) {
+    squareEls.get(selectedSq)?.classList.add("selected");
+  }
+
+  legalMovesFromSelected.forEach(m => {
+    const sq = rcToSq(m.to.r, m.to.c);
+    const el = squareEls.get(sq);
+    if (!el) return;
+    if (m.captured || m.flags.ep) el.classList.add("legal-capture");
+    else el.classList.add("legal");
+  });
+
+  if (hintSquares) {
+    squareEls.get(hintSquares.from)?.classList.add("hint-from");
+    squareEls.get(hintSquares.to)?.classList.add("hint-to");
+  }
+
+  if (isInCheck(state, state.turn)) {
+    const k = findKing(state, state.turn);
+    if (k) squareEls.get(rcToSq(k.r, k.c))?.classList.add("in-check");
+  }
+}
+
+/* =========================================================
+   7. UI: PLAYERS, TURN, TIMER, FEEDBACK
+   ========================================================= */
+function updatePlayerInfo() {
+  if (!currentExercise) return;
+  const white = currentExercise.white || "White";
+  const black = currentExercise.black || "Black";
+  const wr = currentExercise.whiteRating || "";
+  const br = currentExercise.blackRating || "";
+
+  if (flipped) {
+    topPlayerEl.textContent = white;
+    topRatingEl.textContent = wr;
+    bottomPlayerEl.textContent = black;
+    bottomRatingEl.textContent = br;
+  } else {
+    topPlayerEl.textContent = black;
+    topRatingEl.textContent = br;
+    bottomPlayerEl.textContent = white;
+    bottomRatingEl.textContent = wr;
+  }
+}
+
+function updateTurnIndicator() {
+  if (!state) return;
+  turnIndicator.textContent = (state.turn === "w" ? "White" : "Black") + " to move";
+  if (lastMove) {
+    lastMoveBadge.textContent = "Last: " + (lastMove.san || lastMove.uci || "");
+  } else {
+    lastMoveBadge.textContent = "";
+  }
+}
+
+function updateTimerUI() {
+  const m = Math.floor(timerRemaining / 60);
+  const s = timerRemaining % 60;
+  timerDisplay.textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+
+  const pct = timerTotal > 0 ? (timerRemaining / timerTotal) * 100 : 0;
+  timerFill.style.width = pct + "%";
+  timerFill.style.background = pct < 20 ? "#d32f2f" : "var(--green)";
+  timerToggle.textContent = timerRunning ? "Pause Timer" : "Start Timer";
+}
+
+function startTimer() {
+  if (timerRunning || timerRemaining <= 0) return;
+  timerRunning = true;
+  updateTimerUI();
+
+  timerInterval = setInterval(() => {
+    timerRemaining--;
+    if (timerRemaining <= 0) {
+      timerRemaining = 0;
+      stopTimer();
+      updateFeedback("⏰ Time is up! Compare your analysis with the solution.", "warn");
+    }
+    updateTimerUI();
+  }, 1000);
+}
+
+function stopTimer() {
+  timerRunning = false;
+  if (timerInterval) {
+    clearInterval(timerInterval);
+    timerInterval = null;
+  }
+  updateTimerUI();
+}
+
+function toggleTimer() {
+  if (timerRunning) stopTimer();
+  else startTimer();
+}
+
+function resetTimer() {
+  stopTimer();
+  timerRemaining = timerTotal;
+  updateTimerUI();
+}
+
+function updateFeedback(msg, type = "info") {
+  const fb = document.getElementById("feedback");
+  if (!fb) return;
+  fb.textContent = msg;
+  fb.className = "feedback " + type;
+}
+
+function renderTaskFeedback(overrideMsg = null) {
+  const fb = document.getElementById("feedback");
+  if (!fb) return;
+
+  if (overrideMsg) {
+    fb.textContent = overrideMsg;
+    fb.className = "feedback info";
+    return;
+  }
+
+  if (!currentExercise) return;
+
+  const hasSol = currentExercise.solution && currentExercise.solution.length > 0;
+  if (!hasSol) {
+    if (state.history.length > 0) {
+      const m = state.history[state.history.length - 1].move;
+      fb.textContent = "Move played: " + (m.san || m.uci);
+    } else {
+      fb.textContent = "Analyze the position and play your move.";
+    }
+    fb.className = "feedback info";
+    return;
+  }
+
+  const solLen = currentExercise.solution.length;
+  if (solutionIndex === solLen && onMainLine && state.history.length > 0) {
+    fb.textContent = "🎉 Main line complete! Review the comments and variations.";
+    fb.className = "feedback correct";
+  } else if (onMainLine && solutionIndex > 0) {
+    const sol = solution[solutionIndex - 1];
+    fb.textContent = "✅ " + sol.san + (sol.comment ? " — " + sol.comment : "");
+    fb.className = "feedback correct";
+  } else if (!onMainLine) {
+    fb.textContent = "⚠️ You are off the book main line. Use Undo or Reset to return.";
+    fb.className = "feedback warn";
+  } else {
+    fb.textContent = "Analyze the position first, then make your move or press Hint.";
+    fb.className = "feedback info";
+  }
+}
+
+function updateSolutionProgress() {
+  if (!currentExercise || !currentExercise.solution || currentExercise.solution.length === 0) {
+    solutionIndex = 0;
+    onMainLine = true;
+    return;
+  }
+
+  const hist = state.history.map(h => h.move.uci);
+  let i = 0;
+  while (
+    i < hist.length &&
+    i < currentExercise.solution.length &&
+    hist[i] === currentExercise.solution[i].uci
+  ) {
+    i++;
+  }
+
+  solutionIndex = i;
+  onMainLine = (i === hist.length);
+}
+
+/* =========================================================
+   8. SOLUTION LINE & EXERCISE LOADING
+   ========================================================= */
+function computeSolutionLine() {
+  solution = [];
+  solutionSAN = [];
+  if (!currentExercise) return;
+
+  const temp = parseFEN(initialFEN);
+  const moves = currentExercise.solution || [];
+
+  for (const item of moves) {
+    const move = findMoveByUCI(temp, item.uci);
+    if (!move) break;
+    const san = moveToSAN(temp, move);
+    move.san = san;
+    solution.push({ ...item, san, move });
+    solutionSAN.push(san);
+    makeMove(temp, move);
+  }
+}
+
+function updateLevelBadge() {
+  if (!currentExercise) return;
+  levelBadge.textContent = currentExercise.level ? "Level " + currentExercise.level : "Custom";
+}
+
+function resetBoardOnly() {
+  playbackToken++;
+  solutionPlaying = false;
+  state = parseFEN(initialFEN);
+  selectedSq = null;
+  legalMovesFromSelected = [];
+  lastMove = null;
+  hintSquares = null;
+  solutionIndex = 0;
+  onMainLine = true;
+
+  clearPieceEls();
+  renderSquares();
+  renderPieces();
+  updateSquareHighlights();
+  renderArrows();
+  updateTurnIndicator();
+  updateSolutionProgress();
+  renderMovesTab();
+  renderTaskFeedback();
+}
+
+function loadExercise(index) {
+  playbackToken++;
+  solutionPlaying = false;
+  stopTimer();
+
+  currentExercise = EXERCISES[index];
+  initialFEN = currentExercise.fen;
+  flipped = false;
+  timerTotal = currentExercise.time || 180;
+  timerRemaining = timerTotal;
+
+  arrowsData = currentExercise.arrows || [];
+  highlightsData = currentExercise.highlights || [];
+
+  computeSolutionLine();
+  resetBoardOnly();
+  updateTimerUI();
+  updateLevelBadge();
+  updatePlayerInfo();
+  renderTaskTab();
+  renderMovesTab();
+}
+
+/* =========================================================
+   9. TASK & MOVES TABS
+   ========================================================= */
+function renderTaskTab() {
+  if (!currentExercise) return;
+  const ex = currentExercise;
+
+  const vars = (ex.variations || []).map((v, i) => `
+    <button class="variation-btn" data-variation="${i}">
+      ${v.name} <span>— ${v.note || ""}</span>
+    </button>
+  `).join("");
+
+  tabTask.innerHTML = `
+    <h2>${ex.title}</h2>
+    <div class="muted">${ex.subtitle || ""}</div>
+    <div class="task-box"><strong>Task:</strong> ${ex.task || ""}</div>
+    <p>${ex.context || ""}</p>
+    <div id="feedback" class="feedback info"></div>
+    <h3>Variations / analysis</h3>
+    <div class="variation-list">
+      ${vars || '<div class="muted">No variations loaded.</div>'}
+    </div>
+    <p class="muted" style="margin-top:14px">
+      Training tip: hide the solution, calculate without moving pieces, then compare.
+    </p>
+  `;
+
+  renderTaskFeedback();
+}
+
+function renderMovesTab() {
+  if (!state) return;
+
+  let html = "";
+
+  if (state.history.length === 0) {
+    html += '<p class="muted">No moves yet. Make a move on the board or use Hint.</p>';
+  } else {
+    html += '<div class="moves-list">';
+    state.history.forEach((h, i) => {
+      const m = h.move;
+      const moveNo = Math.floor(i / 2) + 1;
+      const prefix = i % 2 === 0 ? moveNo + "." : "";
+      html += `<button class="move-btn" data-history-ply="${i + 1}">${prefix}${m.san || m.uci}</button>`;
+    });
+    html += "</div>";
+  }
+
+  html += "<h3>Book main line</h3>";
+  html += '<div class="moves-list">';
+  solutionSAN.forEach((s, i) => {
+    const moveNo = Math.floor(i / 2) + 1;
+    const prefix = i % 2 === 0 ? moveNo + "." : "";
+    const active = onMainLine && i < solutionIndex ? "active" : "";
+    html += `<button class="move-btn ${active}" data-solution-ply="${i + 1}">${prefix}${s}</button>`;
+  });
+  html += "</div>";
+
+  if (!onMainLine) {
+    html += '<p class="deviation">You are off the book main line.</p>';
+  }
+
+  tabMoves.innerHTML = html;
+}
+
+/* =========================================================
+   10. MOVE EXECUTION & INTERACTION
+   ========================================================= */
+function deselect() {
+  selectedSq = null;
+  legalMovesFromSelected = [];
+  updateSquareHighlights();
+  renderPieces();
+}
+
+function selectSquare(sq) {
+  selectedSq = sq;
+  legalMovesFromSelected = generateLegalMoves(state, state.turn, sq);
+
+  if (legalMovesFromSelected.length === 0) {
+    selectedSq = null;
+    legalMovesFromSelected = [];
+    updateFeedback("No legal moves for this piece.", "info");
+  }
+
+  updateSquareHighlights();
+  renderPieces();
+}
+
+function executeUserMove(move) {
+  if (solutionPlaying) return;
+
+  const san = moveToSAN(state, move);
+  move.san = san;
+  deselect();
+  hintSquares = null;
+
+  const movingIds = [move.piece.id];
+  if (move.flags.castle === "K") movingIds.push(state.board[move.from.r][7]?.id);
+  if (move.flags.castle === "Q") movingIds.push(state.board[move.from.r][0]?.id);
+
+  movingIds.forEach(id => {
+    if (id) pieceEls.get(id)?.classList.add("moving");
+  });
+  setTimeout(() => {
+    movingIds.forEach(id => {
+      if (id) pieceEls.get(id)?.classList.remove("moving");
+    });
+  }, 340);
+
+  lastMove = move;
+  makeMove(state, move);
+
+  renderPieces();
+  updateSquareHighlights();
+  renderArrows();
+  updateSolutionProgress();
+  updateTurnIndicator();
+  renderMovesTab();
+
+  const hasSol = currentExercise.solution && currentExercise.solution.length > 0;
+
+  if (hasSol && onMainLine && solutionIndex > 0) {
+    const sol = solution[solutionIndex - 1];
+    updateFeedback("✅ " + sol.san + (sol.comment ? " — " + sol.comment : ""), "correct");
+  } else if (!hasSol) {
+    updateFeedback("Move played: " + san, "info");
+  } else if (!onMainLine) {
+    updateFeedback("⚠️ You have left the book main line. Explore, undo, or reset.", "warn");
+  }
+
+  if (hasSol && solutionIndex === currentExercise.solution.length && onMainLine) {
+    stopTimer();
+    updateFeedback("🎉 Main line complete! Compare your calculation with the notes.", "correct");
+  }
+
+  if (isCheckmate(state)) updateFeedback("Checkmate!", "correct");
+  else if (isStalemate(state)) updateFeedback("Stalemate.", "info");
+}
+
+function handleSquareClick(sq) {
+  if (solutionPlaying || !state) return;
+
+  const { r, c } = sqToRC(sq);
+  const piece = state.board[r][c];
+
+  if (selectedSq) {
+    if (sq === selectedSq) {
+      deselect();
+      return;
+    }
+
+    const candidates = legalMovesFromSelected.filter(
+      m => rcToSq(m.to.r, m.to.c) === sq
+    );
+
+    if (candidates.length) {
+      if (candidates.length > 1 && candidates[0].promotion) {
+        showPromotionModal(candidates);
+      } else {
+        executeUserMove(candidates[0]);
+      }
+      return;
+    }
+
+    if (piece && piece.color === state.turn) {
+      selectSquare(sq);
+      return;
+    }
+
+    deselect();
+    return;
+  }
+
+  if (piece && piece.color === state.turn) {
+    selectSquare(sq);
+  } else if (piece) {
+    updateFeedback(
+      "It is " + (state.turn === "w" ? "White" : "Black") + " to move.",
+      "info"
+    );
+  }
+}
+
+function showPromotionModal(candidates) {
+  const overlay = document.createElement("div");
+  overlay.className = "promo-modal";
+
+  const box = document.createElement("div");
+  box.className = "promo-box";
+
+  candidates.forEach(m => {
+    const btn = document.createElement("button");
+    btn.className = "promo-btn";
+    btn.textContent = GLYPHS[state.turn + m.promotion.toUpperCase()];
+    btn.title = "Promote to " + m.promotion.toUpperCase();
+    btn.addEventListener("click", () => {
+      overlay.remove();
+      executeUserMove(m);
+    });
+    box.appendChild(btn);
+  });
+
+  overlay.appendChild(box);
+  overlay.addEventListener("click", e => {
+    if (e.target === overlay) overlay.remove();
+  });
+  document.body.appendChild(overlay);
+}
+
+function undo() {
+  if (!state || state.history.length === 0 || solutionPlaying) return;
+  undoMove(state);
+  selectedSq = null;
+  legalMovesFromSelected = [];
+  hintSquares = null;
+  lastMove = state.history.length
+    ? state.history[state.history.length - 1].move
+    : null;
+
+  renderPieces();
+  updateSquareHighlights();
+  renderArrows();
+  updateTurnIndicator();
+  updateSolutionProgress();
+  renderMovesTab();
+  renderTaskFeedback();
+}
+
+function resetExercise() {
+  resetBoardOnly();
+  resetTimer();
+}
+
+function flipBoard() {
+  if (!state) return;
+  flipped = !flipped;
+  renderSquares();
+  renderPieces();
+  updateSquareHighlights();
+  renderArrows();
+  updatePlayerInfo();
+}
+
+function showHint() {
+  if (!currentExercise.solution || currentExercise.solution.length === 0) {
+    updateFeedback("No solution line is set for this position.", "info");
+    return;
+  }
+  if (!onMainLine) {
+    updateFeedback("You are off the main line. Press Reset to return, then try again.", "warn");
+    return;
+  }
+  if (solutionIndex >= currentExercise.solution.length) {
+    updateFeedback("The main line is already complete.", "info");
+    return;
+  }
+
+  const expected = solution[solutionIndex];
+  if (!expected) return;
+
+  const fromSq = rcToSq(expected.move.from.r, expected.move.from.c);
+  const toSq = rcToSq(expected.move.to.r, expected.move.to.c);
+  hintSquares = { from: fromSq, to: toSq };
+
+  renderArrows();
+  updateSquareHighlights();
+  updateFeedback("Hint: look at " + fromSq + " → " + toSq + ".", "info");
+}
+
+/* =========================================================
+   11. SOLUTION PLAYBACK & JUMPING
+   ========================================================= */
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function playSolution() {
+  if (solutionPlaying) return;
+  if (!currentExercise.solution || currentExercise.solution.length === 0) {
+    updateFeedback("No solution line is set.", "info");
+    return;
+  }
+
+  const token = ++playbackToken;
+  solutionPlaying = true;
+  selectedSq = null;
+  legalMovesFromSelected = [];
+  hintSquares = null;
+
+  resetBoardOnly();
+  renderTaskFeedback("Playing the book main line...");
+  await sleep(400);
+
+  for (let i = 0; i < currentExercise.solution.length; i++) {
+    if (token !== playbackToken) return;
+
+    const uci = currentExercise.solution[i].uci;
+    const m = findMoveByUCI(state, uci);
+    if (!m) break;
+
+    m.san = moveToSAN(state, m);
+    lastMove = m;
+    makeMove(state, m);
+    hintSquares = null;
+
+    renderPieces();
+    updateSquareHighlights();
+    renderArrows();
+    updateTurnIndicator();
+    updateSolutionProgress();
+    renderMovesTab();
+
+    const comment = currentExercise.solution[i].comment || "";
+    updateFeedback(
+      "▶ " + m.san + (comment ? " — " + comment : ""),
+      "info"
+    );
+
+    await sleep(950);
+  }
+
+  if (token === playbackToken) {
+    solutionPlaying = false;
+    renderTaskFeedback();
+  }
+}
+
+function jumpToSolutionPly(k) {
+  playbackToken++;
+  solutionPlaying = false;
+  resetBoardOnly();
+
+  for (let i = 0; i < k && i < currentExercise.solution.length; i++) {
+    const m = findMoveByUCI(state, currentExercise.solution[i].uci);
+    if (!m) break;
+    m.san = moveToSAN(state, m);
+    lastMove = m;
+    makeMove(state, m);
+  }
+
+  clearPieceEls();
+  renderPieces();
+  updateSquareHighlights();
+  renderArrows();
+  updateTurnIndicator();
+  updateSolutionProgress();
+  renderMovesTab();
+  renderTaskFeedback();
+}
+
+function jumpToHistoryPly(k) {
+  const ucis = state.history.map(h => h.move.uci);
+  playbackToken++;
+  solutionPlaying = false;
+  resetBoardOnly();
+
+  for (let i = 0; i < k && i < ucis.length; i++) {
+    const m = findMoveByUCI(state, ucis[i]);
+    if (!m) break;
+    m.san = moveToSAN(state, m);
+    lastMove = m;
+    makeMove(state, m);
+  }
+
+  clearPieceEls();
+  renderPieces();
+  updateSquareHighlights();
+  renderArrows();
+  updateTurnIndicator();
+  updateSolutionProgress();
+  renderMovesTab();
+  renderTaskFeedback();
+}
+
+function loadVariationByIndex(i) {
+  if (!currentExercise.variations || !currentExercise.variations[i]) return;
+  const v = currentExercise.variations[i];
+
+  playbackToken++;
+  solutionPlaying = false;
+  resetBoardOnly();
+
+  for (const uci of v.moves) {
+    const m = findMoveByUCI(state, uci);
+    if (!m) break;
+    m.san = moveToSAN(state, m);
+    lastMove = m;
+    makeMove(state, m);
+  }
+
+  clearPieceEls();
+  renderPieces();
+  updateSquareHighlights();
+  renderArrows();
+  updateTurnIndicator();
+  updateSolutionProgress();
+  renderMovesTab();
+  renderTaskFeedback("Variation: " + v.name + ". " + (v.note || ""), "info");
+}
+
+/* =========================================================
+   12. CUSTOM POSITION LOADER
+   ========================================================= */
+function loadCustomPosition() {
+  const fen = document.getElementById("customFen").value.trim();
+  const movesText = document.getElementById("customMoves").value.trim();
+  const time = parseInt(document.getElementById("customTime").value, 10) || 180;
+
+  if (!fen) {
+    alert("Please enter a FEN.");
+    return;
+  }
+
+  let temp;
+  try {
+    temp = parseFEN(fen);
+    generateLegalMoves(temp, temp.turn); // validate
+  } catch (err) {
+    alert("Invalid FEN: " + err.message);
+    return;
+  }
+
+  const tokens = movesText ? movesText.split(/[\s,]+/).filter(Boolean) : [];
+  const sol = [];
+
+  for (const tok of tokens) {
+    let m = null;
+
+    if (/^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(tok)) {
+      m = findMoveByUCI(temp, tok.toLowerCase());
+    } else {
+      m = findMoveBySAN(temp, tok);
+    }
+
+    if (!m) {
+      alert("Could not parse solution move: " + tok);
+      return;
+    }
+
+    sol.push({ uci: m.uci, comment: "" });
+    makeMove(temp, m);
+  }
+
+  const custom = {
+    id: "custom-" + Date.now(),
+    chapter: 0,
+    title: "Custom Position",
+    subtitle: "User loaded • Custom",
+    level: 0,
+    time,
+    white: "White",
+    whiteRating: "",
+    black: "Black",
+    blackRating: "",
+    fen,
+    task: "Analyze the position. Find the best moves.",
+    context:
+      "Custom position loaded from FEN. Use Hint/Solution if a solution line was provided.",
+    arrows: [],
+    highlights: [],
+    solution: sol,
+    variations: []
+  };
+
+  EXERCISES.push(custom);
+  renderDrawer();
+
+  playbackToken++;
+  solutionPlaying = false;
+  stopTimer();
+
+  currentExercise = custom;
+  initialFEN = custom.fen;
+  flipped = false;
+  timerTotal = custom.time;
+  timerRemaining = custom.time;
+  arrowsData = [];
+  highlightsData = [];
+
+  computeSolutionLine();
+  resetBoardOnly();
+  updateTimerUI();
+  updateLevelBadge();
+  updatePlayerInfo();
+  renderTaskTab();
+  renderMovesTab();
+
+  activateTab("task");
+}
+
+/* =========================================================
+   13. TABS, DRAWER, EVENT LISTENERS
+   ========================================================= */
+function activateTab(name) {
+  document.querySelectorAll(".tabs button").forEach(b => {
+    b.classList.toggle("active", b.dataset.tab === name);
+  });
+  document.querySelectorAll(".tab-content").forEach(el => {
+    el.classList.remove("active");
+  });
+  const target = document.getElementById("tab-" + name);
+  if (target) target.classList.add("active");
+}
+
+function renderDrawer() {
+  drawerSamples.innerHTML = EXERCISES.map((ex, i) => `
+    <button class="drawer-item" data-ex="${i}">
+      <span>${ex.title}</span>
+      <span class="level-tag">${ex.level ? "L" + ex.level : "Custom"}</span>
+    </button>
+  `).join("");
+}
+
+function openDrawer() {
+  drawer.classList.add("open");
+  drawerOverlay.classList.add("open");
+}
+function closeDrawer() {
+  drawer.classList.remove("open");
+  drawerOverlay.classList.remove("open");
+}
+
+function init() {
+  setupArrowDefs();
+  renderDrawer();
+
+  // Resize observer for piece font size
+  const ro = new ResizeObserver(() => {
+    const w = boardWrap.clientWidth;
+    boardWrap.style.setProperty("--sq", (w / 8) + "px");
+  });
+  ro.observe(boardWrap);
+  boardWrap.style.setProperty("--sq", (boardWrap.clientWidth / 8) + "px");
+
+  // Board clicks
+  squaresContainer.addEventListener("click", e => {
+    const sqEl = e.target.closest(".square");
+    if (!sqEl) return;
+    handleSquareClick(sqEl.dataset.sq);
+  });
+
+  // Tabs
+  document.querySelectorAll(".tabs button").forEach(btn => {
+    btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+  });
+
+  // Controls
+  document.getElementById("hintBtn").addEventListener("click", showHint);
+  document.getElementById("solutionBtn").addEventListener("click", playSolution);
+  document.getElementById("undoBtn").addEventListener("click", undo);
+  document.getElementById("resetBtn").addEventListener("click", resetExercise);
+  document.getElementById("flipBtn").addEventListener("click", flipBoard);
+
+  // Timer
+  timerToggle.addEventListener("click", toggleTimer);
+
+  // Task variations
+  tabTask.addEventListener("click", e => {
+    const btn = e.target.closest("[data-variation]");
+    if (btn) loadVariationByIndex(parseInt(btn.dataset.variation, 10));
+  });
+
+  // Moves tab clicks
+  tabMoves.addEventListener("click", e => {
+    const solBtn = e.target.closest("[data-solution-ply]");
+    if (solBtn) {
+      jumpToSolutionPly(parseInt(solBtn.dataset.solutionPly, 10));
+      return;
+    }
+    const histBtn = e.target.closest("[data-history-ply]");
+    if (histBtn) {
+      jumpToHistoryPly(parseInt(histBtn.dataset.historyPly, 10));
+    }
+  });
+
+  // Drawer
+  menuBtn.addEventListener("click", openDrawer);
+  drawerOverlay.addEventListener("click", closeDrawer);
+  drawerSamples.addEventListener("click", e => {
+    const btn = e.target.closest("[data-ex]");
+    if (!btn) return;
+    loadExercise(parseInt(btn.dataset.ex, 10));
+    closeDrawer();
+  });
+
+  // Custom loader
+  document.getElementById("loadCustomBtn").addEventListener("click", loadCustomPosition);
+
+  // Load first sample
+  loadExercise(0);
+}
+
+init();
+</script>
+</body>
+</html>
