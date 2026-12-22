@@ -98,6 +98,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
   </a>
   <div class="flex items-center gap-3">
     <span id="nav-role" class="text-[10px] font-black uppercase tracking-widest text-slate-500"></span>
+    <button type="button" onclick="exitClass()" class="text-xs font-bold uppercase tracking-widest text-rose-400">Leave</button>
     <a href="akingapp.html" class="text-xs font-bold uppercase tracking-widest text-slate-400">Home</a>
   </div>
 </nav>
@@ -138,7 +139,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
 
 <div id="classroom" class="hidden pt-20 pb-24 px-3 max-w-6xl mx-auto">
   <div id="stay-tip" class="mb-3 px-3 py-2 rounded-xl text-[11px] font-bold text-center" style="background:rgba(16,185,129,.15);border:1px solid rgba(52,211,153,.35);color:#6ee7b7">
-    Board + tools stay on this page. Free Jitsi audio is limited to about 95 minutes per meeting — restart the call if a lesson runs longer.
+    Board + tools stay on this page. Audio (Jitsi): fine for 3–5 students. Free meet.jit.si is not limited to 5 minutes — if a call drops after a long lesson (~1.5 hrs), leave and rejoin audio.
   </div>
   <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
     <div class="flex items-center gap-2 flex-wrap">
@@ -148,7 +149,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
     </div>
     <div class="flex items-center gap-2 text-xs">
       <button class="btn-ghost px-3 py-2" onclick="softReload()" title="Reload page, stay logged in">↻ Reload</button>
-      <button class="btn-ghost px-3 py-2" onclick="exitClass()">Exit</button>
+      <button class="tool danger px-3 py-2" onclick="exitClass()" style="font-weight:900">Leave class</button>
     </div>
   </div>
   <div id="students-bar" class="mb-3 px-3 py-2 rounded-xl text-[11px]" style="background:rgba(15,23,42,.8);border:1px solid rgba(255,255,255,.08)">
@@ -214,10 +215,12 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
         </div>
         <div class="flex flex-wrap gap-2 justify-center items-center">
           <span class="text-[10px] font-black uppercase text-slate-500">Theme</span>
-          <button class="tool" onclick="setBoardColors('#f0d9b5','#c4a574')">Classic</button>
-          <button class="tool" onclick="setBoardColors('#eef0d2','#8aab6a')">Green</button>
-          <button class="tool" onclick="setBoardColors('#c8c8d8','#4a4a6a')">Night</button>
-          <button class="tool" onclick="setBoardColors('#f5e6c8','#d0b090')">Wood</button>
+                    <button class="tool" onclick="setBoardColors('#e8c992','#b58863')">Classic</button>
+          <button class="tool" onclick="setBoardColors('#f0d9b5','#b58863')">Warm</button>
+          <button class="tool" onclick="setBoardColors('#eeeed2','#769656')">Green</button>
+          <button class="tool" onclick="setBoardColors('#dce5ec','#7a9bb5')">Blue</button>
+          <button class="tool" onclick="setBoardColors('#e8e0d0','#a89880')">Sand</button>
+          <button class="tool" onclick="setBoardColors('#c8c8d8','#5a5a7a')">Night</button>
           <button class="tool danger" onclick="resetBoardColors()" title="Fix bad board colors">Fix colors</button>
         </div>
       </div>
@@ -303,7 +306,7 @@ let myName='', isCoach=false, board=null, game=null;
 let mode='teach';
 let markMode=null, sourceSq=null, arrowFrom=null;
 let marks={green:[], red:[], arrows:[]};
-let lightSq='#f0d9b5', darkSq='#c4a574';
+let lightSq='#e8c992', darkSq='#b58863';
 let applyingRemote=false;
 let spareSelected=null;
 let boardHistory=[];
@@ -1119,9 +1122,9 @@ function hexLum(hex){
 }
 function sanitizeBoardColors(l,d){
   // Light squares must actually be light; otherwise force Classic wood
-  var L=l||'#f0d9b5', D=d||'#c4a574';
-  if(hexLum(L) < 0.45){ L='#f0d9b5'; D='#c4a574'; }
-  if(hexLum(L) - hexLum(D) < 0.15){ L='#f0d9b5'; D='#c4a574'; }
+  var L=l||'#e8c992', D=d||'#b58863';
+  if(hexLum(L) < 0.45){ L='#e8c992'; D='#b58863'; }
+  if(hexLum(L) - hexLum(D) < 0.15){ L='#e8c992'; D='#b58863'; }
   return {l:L, d:D};
 }
 function setBoardColors(l,d){
@@ -1133,7 +1136,7 @@ function setBoardColors(l,d){
   }
 }
 function resetBoardColors(){
-  setBoardColors('#f0d9b5','#c4a574');
+  setBoardColors('#e8c992','#b58863');
   setStatus('Board colors reset to Classic');
 }
 function applyBoardColors(){
@@ -1500,12 +1503,32 @@ function startPresenceHeartbeat(){
 }
 
 function exitClass(){
+  try{ stopInPageAudio(); }catch(e){}
   if(!isCoach){
     try{ removeMyPresence(); }catch(e){}
   }
   if(window._presenceIv) clearInterval(window._presenceIv);
-  clearClassSession();
-  location.href='akingapp.html';
+  try{ clearClassSession(); }catch(e){}
+  // Reset UI → login / password screen (same page)
+  try{
+    engineOn=false;
+    engineArrow=null;
+    var strip=document.getElementById('engine-strip');
+    if(strip) strip.classList.add('hidden');
+    var engBtn=document.getElementById('btn-engine');
+    if(engBtn){ engBtn.classList.add('hidden'); engBtn.textContent='Engine OFF'; }
+  }catch(e){}
+  isCoach=false;
+  myName='';
+  var lobby=document.getElementById('lobby');
+  var cls=document.getElementById('classroom');
+  if(cls) cls.classList.add('hidden');
+  if(lobby) lobby.classList.remove('hidden');
+  var pass=document.getElementById('pass-screen');
+  if(pass) pass.classList.remove('hidden');
+  var pin=document.getElementById('access-key')||document.querySelector('#pass-screen input');
+  if(pin){ pin.value=''; try{ pin.focus(); }catch(e){} }
+  setStatus('Left class — enter password to rejoin');
 }
 
 /* ── Decipher Engine (~1400 Elo) — always in-page, no download ── */
