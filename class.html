@@ -35,7 +35,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
   filter:none!important;
 }
 #board .black-3c85d, #board [class*="black-"]{
-  background-color:#b58863!important;
+  background-color:#c4a574!important;
   background-image:none!important;
   filter:none!important;
 }
@@ -214,10 +214,10 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
         </div>
         <div class="flex flex-wrap gap-2 justify-center items-center">
           <span class="text-[10px] font-black uppercase text-slate-500">Theme</span>
-          <button class="tool" onclick="setBoardColors('#f5deb3','#8b5a2b')">Classic</button>
-          <button class="tool" onclick="setBoardColors('#eeeed2','#769656')">Green</button>
+          <button class="tool" onclick="setBoardColors('#f0d9b5','#c4a574')">Classic</button>
+          <button class="tool" onclick="setBoardColors('#eef0d2','#8aab6a')">Green</button>
           <button class="tool" onclick="setBoardColors('#c8c8d8','#4a4a6a')">Night</button>
-          <button class="tool" onclick="setBoardColors('#e8c48a','#8b5a2b')">Wood</button>
+          <button class="tool" onclick="setBoardColors('#f5e6c8','#d0b090')">Wood</button>
           <button class="tool danger" onclick="resetBoardColors()" title="Fix bad board colors">Fix colors</button>
         </div>
       </div>
@@ -303,7 +303,7 @@ let myName='', isCoach=false, board=null, game=null;
 let mode='teach';
 let markMode=null, sourceSq=null, arrowFrom=null;
 let marks={green:[], red:[], arrows:[]};
-let lightSq='#f5deb3', darkSq='#8b5a2b';
+let lightSq='#f0d9b5', darkSq='#c4a574';
 let applyingRemote=false;
 let spareSelected=null;
 let boardHistory=[];
@@ -1119,9 +1119,9 @@ function hexLum(hex){
 }
 function sanitizeBoardColors(l,d){
   // Light squares must actually be light; otherwise force Classic wood
-  var L=l||'#f5deb3', D=d||'#8b5a2b';
-  if(hexLum(L) < 0.45){ L='#f5deb3'; D='#8b5a2b'; }
-  if(hexLum(L) - hexLum(D) < 0.15){ L='#f5deb3'; D='#8b5a2b'; }
+  var L=l||'#f0d9b5', D=d||'#c4a574';
+  if(hexLum(L) < 0.45){ L='#f0d9b5'; D='#c4a574'; }
+  if(hexLum(L) - hexLum(D) < 0.15){ L='#f0d9b5'; D='#c4a574'; }
   return {l:L, d:D};
 }
 function setBoardColors(l,d){
@@ -1133,7 +1133,7 @@ function setBoardColors(l,d){
   }
 }
 function resetBoardColors(){
-  setBoardColors('#f5deb3','#8b5a2b');
+  setBoardColors('#f0d9b5','#c4a574');
   setStatus('Board colors reset to Classic');
 }
 function applyBoardColors(){
