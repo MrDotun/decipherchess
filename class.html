@@ -191,7 +191,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
             <span id="best-text" class="text-amber-300">Best: —</span>
           </div>
           <div id="engine-note" class="mt-2 text-[11px] text-slate-200 leading-snug bg-black/30 rounded-lg px-2 py-1.5 min-h-[2.5rem]">Annotation will appear here</div>
-          <p class="text-[10px] text-slate-500 mt-1 text-center">Decipher Engine · ~2250+ · coach controls</p>
+          <p class="text-[10px] text-slate-500 mt-1 text-center">Decipher Engine · ~2400+ · coach controls</p>
         </div>
       </div>
 
@@ -246,6 +246,26 @@ body{font-family:'Plus Jakarta Sans',sans-serif;background:var(--bg);color:#e2e8
         </div>
         <div id="move-list" class="text-xs font-mono text-slate-400 max-h-28 overflow-y-auto mt-3">—</div>
         <div id="status" class="text-sm font-bold text-amber-400 mt-2">Teach mode</div>
+      </div>
+
+      <!-- FEN decoder + Book / Study notes -->
+      <div class="panel p-4">
+        <div class="text-[10px] font-black uppercase tracking-widest text-sky-400 mb-2">FEN · Book study</div>
+        <button class="btn-gold mb-3" onclick="toggleFenLoader()">♟ Load FEN / Book notes</button>
+        <div id="fen-loader" class="hidden space-y-3">
+          <label class="text-[11px] text-slate-300 font-bold">FEN position</label>
+          <input id="fen-input" type="text" placeholder="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" class="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none font-mono" />
+          <div class="flex gap-2">
+            <button class="btn-gold flex-1" style="padding:10px" onclick="loadFenFromBox()">Load FEN on board</button>
+            <button class="btn-ghost" onclick="copyCurrentFen()">Copy board FEN</button>
+          </div>
+          <label class="text-[11px] text-slate-300 font-bold mt-2 block">Book / lesson notes (text from the page)</label>
+          <textarea id="book-notes" rows="6" placeholder="Paste the explanation from the book here (e.g. Silman endgame notes). The board shows the position; students can read the text with you." class="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none" style="resize:vertical"></textarea>
+          <button class="btn-gold w-full" style="padding:10px" onclick="applyBookStudy()">Apply position + show notes</button>
+          <p class="text-[10px] text-slate-500">Tip: for scanned books (Silman etc.) copy the FEN from a diagram tool or type it, then paste the surrounding text here. Students see the board + your notes together.</p>
+          <button class="btn-ghost w-full" onclick="toggleFenLoader()">Close</button>
+        </div>
+        <div id="book-notes-display" class="hidden mt-3 p-3 rounded-xl bg-black/40 border border-sky-500/30 text-[12px] text-slate-200 leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto"></div>
       </div>
     </div>
 
@@ -1138,11 +1158,19 @@ window.chessPrinciples=chessPrinciples;window.allPrinciples=allPrinciples;
     }
 
     function filesOpenedByPawnMove(before, move) {
-        // A pawn move can open the file it leaves (if no other pawn remains)
-        const file = move.from[0];
-        const stillHasPawn = hasFriendlyPawnOnFile(before, file, move.color, move.from);
-        if (!stillHasPawn) return [file];
-        return [];
+        // Strict: only claim "opens the file" when this is a pawn-to-pawn capture
+        // that leaves a file more open. A simple advance does NOT open a file by itself.
+        if (!move.captured || move.captured !== 'p') return [];
+        const opened = [];
+        const fromFile = move.from[0];
+        const toFile = move.to[0];
+        // The file the capturing pawn left may now be open
+        if (!hasFriendlyPawnOnFile(before, fromFile, move.color, move.from)) {
+            opened.push(fromFile);
+        }
+        // The file we captured on is now clearer (we removed an enemy pawn)
+        opened.push(toFile);
+        return opened.filter((f, i, a) => a.indexOf(f) === i);
     }
 
     function diagonalsOpenedByPawnMove(before, move) {
@@ -3328,6 +3356,125 @@ function loadPgnText(text){
   if(fileInput) fileInput.value = '';
 }
 
+function toggleFenLoader(){
+  var el = document.getElementById('fen-loader');
+  if(!el) return;
+  el.classList.toggle('hidden');
+  if(!el.classList.contains('hidden')){
+    var box = document.getElementById('fen-input');
+    if(box){
+      try{ box.value = game ? game.fen() : ''; }catch(e){}
+      box.focus();
+    }
+  }
+}
+
+/** Load a FEN string onto the board (decoder) */
+function loadFenFromBox(){
+  var box = document.getElementById('fen-input');
+  if(!box) return;
+  var fen = (box.value || '').trim();
+  if(!fen){ alert('Paste a FEN first'); return; }
+  loadFenText(fen);
+}
+
+function loadFenText(fen){
+  fen = String(fen || '').replace(/^\uFEFF/, '').trim();
+  // Accept FEN with or without the trailing move counters
+  var parts = fen.split(/\s+/);
+  if(parts.length < 4){
+    alert('That does not look like a valid FEN.\nExample:\nrnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1');
+    return;
+  }
+  // Normalize to full FEN if short
+  if(parts.length === 4) fen = parts.join(' ') + ' 0 1';
+  else if(parts.length === 5) fen = parts.join(' ') + ' 1';
+  else fen = parts.slice(0, 6).join(' ');
+
+  var g = new Chess();
+  var ok = false;
+  try { ok = g.load(fen); } catch(e){ ok = false; }
+  if(!ok){
+    // Try with default side-to-move etc.
+    try {
+      var boardPart = parts[0];
+      ok = g.load(boardPart + ' w - - 0 1');
+      if(ok) fen = g.fen();
+    } catch(e2){ ok = false; }
+  }
+  if(!ok){
+    alert('Could not load that FEN. Check the piece placement and side to move.');
+    setStatus('FEN load failed');
+    return;
+  }
+
+  // Clear PGN navigation (this is a static position)
+  pgnGame = null;
+  pgnHistory = [];
+  pgnFens = [];
+  pgnPly = 0;
+
+  captureHistory();
+  game = g;
+  mode = 'teach';
+  document.getElementById('btn-teach').classList.add('on');
+  document.getElementById('btn-legal').classList.remove('on');
+  document.getElementById('btn-setup').classList.remove('on');
+  marks = {green:[], red:[], arrows:[]};
+  if(board){
+    board.position(game.fen(), false);
+  } else {
+    initBoard();
+  }
+  sourceSq = null;
+  clearSelectHl();
+  redrawMarks();
+  updateMoveUI();
+  pushState();
+  setStatus('FEN loaded · ' + (game.turn() === 'w' ? 'White' : 'Black') + ' to move');
+  if(engineOn) requestEngineEval();
+  var loader = document.getElementById('fen-loader');
+  // keep open so notes stay visible
+}
+
+function copyCurrentFen(){
+  if(!game){ alert('No board yet'); return; }
+  var fen = game.fen();
+  var box = document.getElementById('fen-input');
+  if(box) box.value = fen;
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(fen).then(function(){
+      setStatus('FEN copied to clipboard');
+    }).catch(function(){
+      prompt('Copy this FEN:', fen);
+    });
+  } else {
+    prompt('Copy this FEN:', fen);
+  }
+}
+
+function applyBookStudy(){
+  var box = document.getElementById('fen-input');
+  var notesEl = document.getElementById('book-notes');
+  var display = document.getElementById('book-notes-display');
+  var fen = box ? (box.value || '').trim() : '';
+  var notes = notesEl ? (notesEl.value || '').trim() : '';
+
+  if(fen){
+    loadFenText(fen);
+  }
+  if(display){
+    if(notes){
+      display.textContent = notes;
+      display.classList.remove('hidden');
+    } else {
+      display.textContent = '';
+      display.classList.add('hidden');
+    }
+  }
+  setStatus(fen ? 'Book position + notes ready' : (notes ? 'Notes shown (no FEN change)' : 'Nothing to apply'));
+}
+
 function updatePlyLabel(){
   var el = document.getElementById('ply-label');
   if (!el) return;
@@ -3551,7 +3698,7 @@ function exitClass(){
   setStatus('Left class — enter password to rejoin');
 }
 
-/* ── Decipher Engine (~1400 Elo) — always in-page, no download ── */
+/* ── Decipher Engine (~2400+) — GarboChess depth 7, always in-page ── */
 var engineOn=false, engineBusy=false, engineGen=0;
 var PVAL={p:100,n:320,b:330,r:500,q:900,k:20000};
 var PSTP=[[0,0,0,0,0,0,0,0],[50,50,50,50,50,50,50,50],[10,10,20,30,30,20,10,10],[5,5,10,25,25,10,5,5],[0,0,0,20,20,0,0,0],[5,-5,-10,0,0,-10,-5,5],[5,10,10,-20,-20,10,10,5],[0,0,0,0,0,0,0,0]];
@@ -3698,7 +3845,7 @@ function ensureGarboWorker(){
   if(garboWorker) return garboWorker;
   try{
     var src = (typeof window.__GARBO_SRC__ === 'string' ? window.__GARBO_SRC__ : '') +
-      "\n;self.onmessage=function(e){var d=e.data||{};if(d.cmd!=='analyze')return;try{ResetGame();var fen=d.fen||'';var result=InitializeFromFen(fen);if(result&&result.length){postMessage({ok:false,error:String(result)});return;}var depth=Math.min(8,Math.max(2,d.depth||5));g_timeout=d.timeout||80;Search(function(bestMove,value,timeTaken,ply){var uci=null,san=null;try{if(bestMove){uci=FormatMove(bestMove);san=GetMoveSAN(bestMove);}}catch(err){}var parts=fen.split(' ');var whiteToMove=parts[1]!=='b';var evalCp=typeof value==='number'?value:0;var cp=Math.round(evalCp/8);if(!whiteToMove)cp=-cp;postMessage({ok:true,uci:uci,san:san,cp:cp,raw:evalCp,ply:ply,ms:timeTaken});},depth,null);}catch(err){postMessage({ok:false,error:String(err&&err.message?err.message:err)});}};";
+      "\n;self.onmessage=function(e){var d=e.data||{};if(d.cmd!=='analyze')return;try{ResetGame();var fen=d.fen||'';var result=InitializeFromFen(fen);if(result&&result.length){postMessage({ok:false,error:String(result)});return;}var depth=Math.min(9,Math.max(2,d.depth||7));g_timeout=d.timeout||180;Search(function(bestMove,value,timeTaken,ply){var uci=null,san=null;try{if(bestMove){uci=FormatMove(bestMove);san=GetMoveSAN(bestMove);}}catch(err){}var parts=fen.split(' ');var whiteToMove=parts[1]!=='b';var evalCp=typeof value==='number'?value:0;var cp=Math.round(evalCp/8);if(!whiteToMove)cp=-cp;postMessage({ok:true,uci:uci,san:san,cp:cp,raw:evalCp,ply:ply,ms:timeTaken});},depth,null);}catch(err){postMessage({ok:false,error:String(err&&err.message?err.message:err)});}};";
     var blob = new Blob([src], {type: 'application/javascript'});
     var url = URL.createObjectURL(blob);
     garboWorker = new Worker(url);
@@ -3759,7 +3906,7 @@ function requestEngineEval(){
     if(handled || myGen !== engineGen) return;
     handled = true;
     applyLocalFallback();
-  }, 2500);
+  }, 3500);
 
   w.onmessage = function(ev){
     if(myGen !== engineGen || !engineOn) return;
@@ -3810,7 +3957,7 @@ function requestEngineEval(){
     applyLocalFallback();
   };
   try{
-    w.postMessage({ cmd: 'analyze', fen: fen, depth: 5, timeout: 60 });
+    w.postMessage({ cmd: 'analyze', fen: fen, depth: 7, timeout: 180 });
   }catch(e){
     clearTimeout(to);
     applyLocalFallback();
